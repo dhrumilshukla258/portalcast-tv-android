@@ -1,0 +1,10 @@
+// kiln: resolve plugins and dependencies from the vault's Maven folder (KILN_MAVEN) first.
+// Without KILN_MAVEN (a normal developer build) this script does nothing.
+def kiln = System.getenv("KILN_MAVEN")
+if (kiln) {
+    def repo = { handler -> handler.maven { name = "kiln"; url = new File(kiln).toURI() } }
+    beforeSettings { settings ->
+        repo(settings.pluginManagement.repositories)
+        repo(settings.dependencyResolutionManagement.repositories)
+    }
+}

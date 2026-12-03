@@ -1,0 +1,31 @@
+# How kiln (the home build service) builds, tests and installs the TV app, offline.
+# Every input is pinned in the kiln vault; Maven artifacts come from
+# gradle/verification-metadata.xml (kiln vault add-gradle).
+
+[project]
+name = "portalcast-tv-android"
+
+[toolchains]
+jdk = "17.0.21.1"                  # Temurin, per host
+gradle = "8.7"                     # = the wrapper's distribution
+android-sdk = "34"                 # platforms;android-34 + build-tools;34.0.0 + platform-tools
+android-platform-tools = "37.0.3"  # adb for the install
+portalcast-maven = "1"             # = gradle/verification-metadata.xml at the pinned commit
+
+[platform.android-tv]
+needs = ["android-tv"]             # the RTX worker with the TV attached
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle testDebugUnitTest lintRelease assembleRelease"
+test.host = [
+  "${toolchain.android-platform-tools}/adb.exe connect ${device}",
+  "${toolchain.android-platform-tools}/adb.exe wait-for-device",
+  "${toolchain.android-platform-tools}/adb.exe install -r app/build/outputs/apk/release/app-release.apk",
+]
+outputs = ["app/build/outputs/apk/release/app-release.apk"]
+
+[platform.android-tv.env]
+JAVA_HOME = "${toolchain.jdk}"
+ANDROID_HOME = "${toolchain.android-sdk}"
+ANDROID_SDK_ROOT = "${toolchain.android-sdk}"
+KILN_MAVEN = "${toolchain.portalcast-maven}"
+GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
+GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
