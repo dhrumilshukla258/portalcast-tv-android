@@ -2,7 +2,13 @@
 // Without KILN_MAVEN (a normal developer build) this script does nothing.
 def kiln = System.getenv("KILN_MAVEN")
 if (kiln) {
-    def repo = { handler -> handler.maven { name = "kiln"; url = new File(kiln).toURI() } }
+    def repo = { handler -> handler.maven {
+        name = "kiln"
+        url = new File(kiln).toURI()
+        // The vault holds what verification-metadata.xml lists; for AGP and the Kotlin
+        // plugin that is the .module file without a .pom, so read Gradle metadata first.
+        metadataSources { gradleMetadata(); mavenPom(); artifact() }
+    } }
     beforeSettings { settings ->
         repo(settings.buildscript.repositories)
         repo(settings.pluginManagement.repositories)
@@ -11,4 +17,13 @@ if (kiln) {
     // Plugin jars land on each project's buildscript classpath, resolved with its
     // buildscript repositories: the kiln folder goes there first too.
     beforeProject { project -> repo(project.buildscript.repositories) }
+    // Robolectric fetches its Android jar (android-all-instrumented) itself, outside Gradle;
+    // offline, it reads it from the vault instead (same Maven layout, sha256-pinned by kiln).
+    allprojects { project ->
+        project.tasks.withType(Test).configureEach { t ->
+            t.systemProperty("robolectric.offline", "true")
+            t.systemProperty("robolectric.dependency.dir",
+                new File(kiln, "org/robolectric/android-all-instrumented/14-robolectric-10818077-i6").path)
+        }
+    }
 }
