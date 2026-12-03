@@ -21,6 +21,12 @@ test.host = [
   "${toolchain.android-platform-tools}/adb.exe install -r app/build/outputs/apk/release/app-release.apk",
 ]
 outputs = ["app/build/outputs/apk/release/app-release.apk"]
+# Release signing: the keystore and passwords live only on the RTX worker (never in git or
+# kilnd); kiln gives them to jobs the portalcast token submitted. Values are scrubbed from logs.
+secrets = ["PORTALCAST_KEYSTORE_PASSWORD", "PORTALCAST_KEY_ALIAS", "PORTALCAST_KEY_PASSWORD"]
+secret_files = ["PORTALCAST_KEYSTORE"]
+# One-off (admin cmd job): the debug-signed app must go once before the release-signed one.
+commands = ["${toolchain.android-platform-tools}/adb.exe uninstall com.portalcast.tv"]
 
 [platform.android-tv.env]
 JAVA_HOME = "${toolchain.jdk}"
