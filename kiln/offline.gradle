@@ -4,7 +4,11 @@ def kiln = System.getenv("KILN_MAVEN")
 if (kiln) {
     def repo = { handler -> handler.maven { name = "kiln"; url = new File(kiln).toURI() } }
     beforeSettings { settings ->
+        repo(settings.buildscript.repositories)
         repo(settings.pluginManagement.repositories)
         repo(settings.dependencyResolutionManagement.repositories)
     }
+    // Plugin jars land on each project's buildscript classpath, resolved with its
+    // buildscript repositories: the kiln folder goes there first too.
+    beforeProject { project -> repo(project.buildscript.repositories) }
 }
