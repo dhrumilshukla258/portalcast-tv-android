@@ -63,6 +63,8 @@ interface LiveRepository {
     /** The Sports tab's games (server Phase 6.7). Default: unsupported (older servers). */
     suspend fun sports(days: Int = 30, fresh: Boolean = false): Result<com.portalcast.tv.data.model.SportsResponse> =
         Result.failure(UnsupportedOperationException("sports"))
+    /** The last schedule fetched (this run, else the one stored at the last), shown while a fresh one loads. */
+    suspend fun lastSports(): com.portalcast.tv.data.model.SportsResponse? = null
     /** Every league and the viewer's choice (`GET /api/v2/sports/leagues`). */
     suspend fun sportsLeagues(): Result<com.portalcast.tv.data.model.SportsLeagues> =
         Result.failure(UnsupportedOperationException("sports"))

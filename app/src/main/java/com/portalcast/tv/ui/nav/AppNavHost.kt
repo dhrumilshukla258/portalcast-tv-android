@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.nav
 
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +81,21 @@ fun AppNavHost(container: AppContainer) {
     LaunchedEffect(session) {
         if (session == null) com.portalcast.tv.ui.components.HiddenTitles.set(emptySet())
         else container.discoverRepository.hiddenIds().onSuccess { com.portalcast.tv.ui.components.HiddenTitles.set(it) }
+    }
+    // Live TV and Sports ready before they open (owner 2026-12-03: both took a while): a few
+    // seconds after start, once signed in, the channel list and groups (stored on the device
+    // and re-checked), the 6-hour guide (kept 30 min) and the Sports schedule (stored). In the
+    // app's scope, so leaving Home does not cancel it.
+    LaunchedEffect(session) {
+        if (session == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(3_000)
+        val live = container.liveRepository
+        with(container.appScope) {
+            launch { live.channels() }
+            launch { live.groups() }
+            launch { live.epg() }
+            launch { live.sports() }
+        }
     }
     // The title menu (hold Center on a title card), for every screen.
     var titleMenu by remember { mutableStateOf<com.portalcast.tv.ui.components.TitleMenuTarget?>(null) }

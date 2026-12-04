@@ -57,8 +57,8 @@ import com.portalcast.tv.ui.components.LoadingPanel
 import com.portalcast.tv.ui.components.TvButton
 import com.portalcast.tv.ui.components.TvButtonStyle
 import com.portalcast.tv.ui.theme.AppColors
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -102,16 +102,22 @@ class SportsViewModel(private val live: LiveRepository, private val users: com.p
 
     fun load(fresh: Boolean = false) {
         _state.update { it.copy(loading = true, error = null) }
+        // The channel names fill in when the list comes (stored on the device, usually at once);
+        // the games do not wait for it. Its lookup is built off the main thread, once per list.
         viewModelScope.launch {
-            val (sports, channels) = coroutineScope {
-                val s = async { live.sports(DAYS, fresh) }
-                val c = async { live.channels() }
-                s.await() to c.await()
-            }
-            val byId = channels.getOrNull()?.associateBy { it.id } ?: _state.value.channelsById
+            val list = live.channels().getOrNull() ?: return@launch
+            if (list === channelsFrom) return@launch
+            channelsFrom = list
+            val byId = withContext(Dispatchers.Default) { list.associateBy { it.id } }
+            _state.update { it.copy(channelsById = byId) }
+        }
+        viewModelScope.launch {
+            // First open: the last schedule at once (this run's, else the stored one).
+            if (_state.value.answer == null) live.lastSports()?.let { last -> _state.update { if (it.answer == null) it.copy(answer = last) else it } }
+            val sports = live.sports(DAYS, fresh)
             sports.fold(
                 { answer ->
-                    _state.update { s -> s.copy(loading = false, answer = answer, channelsById = byId, sport = s.sport?.takeIf { sp -> sp in SportsLayout.sportsOf(answer.games) || answer.leagues.any { it.sport == sp } }) }
+                    _state.update { s -> s.copy(loading = false, answer = answer, sport = s.sport?.takeIf { sp -> sp in SportsLayout.sportsOf(answer.games) || answer.leagues.any { it.sport == sp } }) }
                     if (answer.loading && retries++ < 3) { delay(4000); load(fresh = true) }
                 },
                 // A failed refresh keeps what is shown.
@@ -119,6 +125,9 @@ class SportsViewModel(private val live: LiveRepository, private val users: com.p
             )
         }
     }
+
+    /** The channel list [SportsUiState.channelsById] was built from. */
+    private var channelsFrom: List<com.portalcast.tv.data.model.Channel>? = null
 
     /** Asks again while the server's first fetch runs, at most 3 times per screen. */
     private var retries = 0

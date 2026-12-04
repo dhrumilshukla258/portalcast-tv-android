@@ -67,6 +67,9 @@ class LiveViewModel(
 
     fun load(forceRefresh: Boolean = false) {
         _state.update { it.copy(loading = true, error = null) }
+        // The guide alongside the channels, not after them (usually ready from the start-up
+        // prefetch, AppNavHost): the list draws with its now/next at once.
+        if (!forceRefresh) refreshEpg(false)
         viewModelScope.launch {
             val (channelsResult, groupsResult) = coroutineScope {
                 val c = async { live.channels(forceRefresh) }

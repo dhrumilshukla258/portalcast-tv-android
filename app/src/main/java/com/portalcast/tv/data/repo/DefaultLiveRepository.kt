@@ -33,6 +33,9 @@ class DefaultLiveRepository(
     private val groupsCache = SessionCache(session, clock = clock, stored = disk?.let { Stored(it, GROUPS_NS, "groups", ListSerializer(ChannelGroup.serializer())) })
     private val channelsCache = SessionCache(session, clock = clock, stored = disk?.let { Stored(it, CHANNELS_NS, "channels", ListSerializer(Channel.serializer())) })
     private val epgCache = SessionCache<EpgData>(session, ttlMs = EPG_TTL_MS, clock = clock)
+    // The last Sports schedule, in memory and in storage: Sports draws it at once, then refreshes.
+    private val sportsStored = disk?.let { Stored(it, SPORTS_NS, "sports", com.portalcast.tv.data.model.SportsResponse.serializer()) }
+    @Volatile private var sportsLast: com.portalcast.tv.data.model.SportsResponse? = null
     @Volatile private var windowUnsupported = false
 
     /** Drop everything cached (e.g. on a `config_changed` socket event). */
@@ -78,9 +81,19 @@ class DefaultLiveRepository(
         }.onSuccess { if (it != null) epgCache.put(it) }
     }
 
-    // Not cached: the "Live" badges and guide matches move with the clock (the server caches).
+    // Always asked: the "Live" badges and guide matches move with the clock (the server caches
+    // 2 minutes). Kept as the last answer for the next open; not a "still loading" one.
     override suspend fun sports(days: Int, fresh: Boolean): Result<com.portalcast.tv.data.model.SportsResponse> =
         apiCall(ApiPaths.SPORTS) { api.sports(days, if (fresh) System.currentTimeMillis() else null) }
+            .onSuccess { answer ->
+                if (!answer.loading) {
+                    sportsLast = answer
+                    sportsStored?.let { st -> st.disk.write(st.namespace, st.key(""), st.serializer, answer) }
+                }
+            }
+
+    override suspend fun lastSports(): com.portalcast.tv.data.model.SportsResponse? =
+        sportsLast ?: sportsStored?.let { st -> st.disk.read(st.namespace, st.key(""), st.serializer) }?.also { sportsLast = it }
 
     override suspend fun sportsLeagues(): Result<com.portalcast.tv.data.model.SportsLeagues> =
         apiCall(ApiPaths.SPORTS) { api.sportsLeagues() }
@@ -118,6 +131,7 @@ class DefaultLiveRepository(
         /** Where groups and channels are stored (the shared [NS] slot is never read again). */
         const val GROUPS_NS = "$NS.groups"
         const val CHANNELS_NS = "$NS.channels"
+        const val SPORTS_NS = "$NS.sports"
         const val WINDOW_HOURS = 6
         const val EPG_TTL_MS = 30 * 60 * 1000L
         const val MAX_RECENT = 20
