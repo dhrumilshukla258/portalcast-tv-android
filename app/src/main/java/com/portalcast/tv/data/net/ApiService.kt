@@ -312,7 +312,12 @@ interface ApiService {
 
     /** The People tab (servers from 2026-10-22). */
     @GET("api/v2/people")
-    suspend fun people(@Query("role") role: String, @Query("page") page: Int): com.portalcast.tv.data.model.PeoplePage
+    suspend fun people(
+        @Query("role") role: String,
+        @Query("page") page: Int,
+        /** "movie" / "series" (servers from 2026-12-03); null: everyone. */
+        @Query("kind") kind: String? = null,
+    ): com.portalcast.tv.data.model.PeoplePage
 
     /** People by name (servers from 2026-10-21); answered from the server's memory. */
     @GET("api/v2/search/people")

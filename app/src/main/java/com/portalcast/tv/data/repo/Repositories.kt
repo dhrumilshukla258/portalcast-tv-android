@@ -126,6 +126,6 @@ interface DiscoverRepository {
         Result.failure(UnsupportedOperationException("people search"))
 
     /** The People tab (`GET /api/v2/people`). Default: unsupported (older servers). */
-    suspend fun people(role: String, page: Int): Result<com.portalcast.tv.data.model.PeoplePage> =
+    suspend fun people(role: String, page: Int, kind: String? = null): Result<com.portalcast.tv.data.model.PeoplePage> =
         Result.failure(UnsupportedOperationException("people"))
 }

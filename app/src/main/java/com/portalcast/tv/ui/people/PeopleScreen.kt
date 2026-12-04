@@ -87,7 +87,7 @@ data class PeopleUiState(
 }
 
 /** Pages of 60, loaded as focus nears the end of the grid. */
-class PeopleViewModel(private val discover: DiscoverRepository) : ViewModel() {
+class PeopleViewModel(private val discover: DiscoverRepository, private val kind: String? = null) : ViewModel() {
     private val _state = MutableStateFlow(PeopleUiState())
     val state: StateFlow<PeopleUiState> = _state.asStateFlow()
     var lastFocusedIndex = 0
@@ -113,7 +113,7 @@ class PeopleViewModel(private val discover: DiscoverRepository) : ViewModel() {
         val id = ++request
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            discover.people(role.id, page).fold(
+            discover.people(role.id, page, kind).fold(
                 { p ->
                     if (id != request) return@fold
                     _state.update {
@@ -142,11 +142,13 @@ fun PeopleScreen(
     onOpenPerson: (Int) -> Unit,
     restoreFocus: Boolean = false,
     modifier: Modifier = Modifier,
-    /** Home's Movies · Series · People chips (HomeScreen), first in the top row. */
+    /** Home's Movies · Series chips (HomeScreen), first in the top row. */
     sectionChips: (@Composable () -> Unit)? = null,
+    /** Opened from a People row: "movie" (film people), "series" (TV people); null: everyone. */
+    kind: String? = null,
 ) {
     val container = LocalContext.current.appContainer
-    val vm: PeopleViewModel = viewModel(key = "people", factory = viewModelFactory { initializer { PeopleViewModel(container.discoverRepository) } })
+    val vm: PeopleViewModel = viewModel(key = "people:${kind ?: "all"}", factory = viewModelFactory { initializer { PeopleViewModel(container.discoverRepository, kind) } })
     val state by vm.state.collectAsStateWithLifecycle()
 
     if (state.people.isEmpty()) {

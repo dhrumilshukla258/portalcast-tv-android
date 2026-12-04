@@ -100,8 +100,12 @@ private const val EXIT_BACK_WINDOW_MS = 2_000L
 
 private val TopTabs = listOf(HomeTab.DISCOVER, HomeTab.LIVE, HomeTab.SPORTS, HomeTab.SEARCH, HomeTab.MY_LIST)
 
-/** Home's sections: the chips row Movies · Series · People (Home itself when none is chosen). */
-private val SectionTabs = listOf(HomeTab.MOVIES, HomeTab.SERIES, HomeTab.PEOPLE)
+/**
+ * Home's sections: the chips row Movies · Series (Home itself when none is chosen). People is a
+ * row in the middle of Home, Movies and Series now (owner 2026-12-03); its last card opens
+ * [HomeTab.PEOPLE], which still counts as Home's.
+ */
+private val SectionTabs = listOf(HomeTab.MOVIES, HomeTab.SERIES)
 
 /**
  * Where a chip leads from [current] (owner 2026-11-13). Movies and Series are two switches over
@@ -119,7 +123,7 @@ internal fun sectionOn(current: HomeTab, chip: HomeTab): Boolean =
     chip == current || (current == HomeTab.DISCOVER && chip != HomeTab.PEOPLE)
 
 /** The top tab a screen belongs to: Movies, Series and People are Home's. */
-private fun topTabOf(t: HomeTab): HomeTab = if (t in SectionTabs) HomeTab.DISCOVER else t
+private fun topTabOf(t: HomeTab): HomeTab = if (t in SectionTabs || t == HomeTab.PEOPLE) HomeTab.DISCOVER else t
 
 /**
  * Home: text tabs along the top (Home, Live TV, Movies, Series, Search, My List, Settings; the
@@ -166,6 +170,9 @@ fun HomeScreen(
     var library by rememberSaveable { mutableStateOf(false) }
     /** Home showing a type's per-category browse (Filters › Sources there lists both types). */
     var homeCategories by rememberSaveable { mutableStateOf<HomeTab?>(null) }
+    /** People opened from a People row: whose ("movie", "series"; null everyone) and the page Back returns to. */
+    var peopleKind by rememberSaveable { mutableStateOf<String?>(null) }
+    var peopleFrom by rememberSaveable { mutableStateOf(HomeTab.DISCOVER) }
     /** Sports' "Find channel": a Live TV search handed to the Search tab once. */
     var searchFor by remember { mutableStateOf<String?>(null) }
     var contentFocused by remember { mutableStateOf(false) }
@@ -412,10 +419,15 @@ fun HomeScreen(
                             onOpenCategories = { type -> library = false; homeCategories = tabOfType(type) },
                             onOpenMyLibrary = { type -> library = true; homeCategories = tabOfType(type) },
                             sectionChips = sectionChips,
+                            onOpenPerson = onOpenPerson,
+                            onOpenPeople = { peopleKind = null; peopleFrom = HomeTab.DISCOVER; select(HomeTab.PEOPLE) },
                         )
                     }
                     HomeTab.LIVE -> LiveScreen(onPlay = onPlay, restoreFocus = restorePending)
-                    HomeTab.PEOPLE -> com.portalcast.tv.ui.people.PeopleScreen(onOpenPerson = onOpenPerson, restoreFocus = restorePending, sectionChips = sectionChips)
+                    HomeTab.PEOPLE -> {
+                        BackHandler { select(peopleFrom); restorePending = true }
+                        com.portalcast.tv.ui.people.PeopleScreen(onOpenPerson = onOpenPerson, restoreFocus = restorePending, sectionChips = sectionChips, kind = peopleKind)
+                    }
                     HomeTab.MY_LIST -> com.portalcast.tv.ui.mylist.MyListScreen(onOpenMovie = openMovie, onOpenSeries = openSeries, restoreFocus = restorePending, onPlay = onPlay)
                     // Movies / Series: Home's layout for one type; Categories opens the per-category
                     // browse, Back returns (design-system.md, Screens).
@@ -428,6 +440,8 @@ fun HomeScreen(
                             onOpenCategories = { _ -> library = false; categories = HomeTab.MOVIES },
                             onOpenMyLibrary = { _ -> library = true; categories = HomeTab.MOVIES },
                             sectionChips = sectionChips,
+                            onOpenPerson = onOpenPerson,
+                            onOpenPeople = { peopleKind = "movie"; peopleFrom = HomeTab.MOVIES; select(HomeTab.PEOPLE) },
                         )
                     }
                     HomeTab.SERIES -> if (categories == HomeTab.SERIES) {
@@ -439,6 +453,8 @@ fun HomeScreen(
                             onOpenCategories = { _ -> library = false; categories = HomeTab.SERIES },
                             onOpenMyLibrary = { _ -> library = true; categories = HomeTab.SERIES },
                             sectionChips = sectionChips,
+                            onOpenPerson = onOpenPerson,
+                            onOpenPeople = { peopleKind = "series"; peopleFrom = HomeTab.SERIES; select(HomeTab.PEOPLE) },
                         )
                     }
                 }

@@ -72,6 +72,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -152,6 +154,10 @@ fun DiscoverScreen(
     sectionChips: (@Composable () -> Unit)? = null,
     /** The NAS library's titles of a type ("movie" / "series"), from the Filters panel. */
     onOpenMyLibrary: ((String) -> Unit)? = null,
+    /** A face in the People row. With [onOpenPeople], the row shows after the second row. */
+    onOpenPerson: ((Int) -> Unit)? = null,
+    /** The People row's last card: everyone of this page's kind. */
+    onOpenPeople: (() -> Unit)? = null,
 ) {
     val container = LocalContext.current.appContainer
     val vm: DiscoverViewModel = viewModel(
@@ -201,6 +207,10 @@ fun DiscoverScreen(
         }
     }
     BackHandler(enabled = state.grid != null) { vm.clearFilter() }
+    // A row opened with "See all" (its key); Back returns to the rows.
+    var expandedRow by rememberSaveable { mutableStateOf<String?>(null) }
+    val expanded = expandedRow?.let { k -> state.visibleRows.firstOrNull { it.key == k } }
+    BackHandler(enabled = state.grid == null && expanded != null) { expandedRow = null }
 
     // Until a card is focused the hero shows what the viewer was last watching, with how far in
     // they are (design-system.md, Home), else the first item of the first row.
@@ -233,6 +243,15 @@ fun DiscoverScreen(
                     modifier = Modifier.onSizeChanged { topBarHeightPx = it.height },
                 )
                 FilterGridContent(grid, serverUrl, hero, onOpen = vm::open, onNearEnd = vm::onGridNearEnd)
+            } else if (expanded != null) {
+                TopBar(
+                    sectionChips = sectionChips,
+                    activeFilters = state.grid?.query.activeCount(),
+                    filtersFocus = filtersButton,
+                    onOpenFilters = { filtersOpen = true },
+                    modifier = Modifier.onSizeChanged { topBarHeightPx = it.height },
+                )
+                RowGridContent(expanded, serverUrl, hero, onOpen = vm::open, onNearEnd = { vm.onRowNearEnd(expanded.key) })
             } else {
                 Column(Modifier.fillMaxWidth().fillMaxHeight(HERO_FRACTION)) {
                     TopBar(
@@ -244,7 +263,11 @@ fun DiscoverScreen(
                     )
                     HeroInfo(hero, Modifier.fillMaxWidth().weight(1f), serverUrl)
                 }
-                RowsContent(state, serverUrl, vm, hero, restoreFocus, Modifier.fillMaxWidth().weight(1f))
+                RowsContent(
+                    state, serverUrl, vm, hero, restoreFocus, Modifier.fillMaxWidth().weight(1f),
+                    people = if (onOpenPerson != null && onOpenPeople != null) PeopleRowSpec(fixedType, onOpenPerson, onOpenPeople) else null,
+                    onSeeAll = { row -> expandedRow = row.key },
+                )
             }
         }
 
@@ -353,6 +376,8 @@ private fun RowsContent(
     hero: HeroFocus,
     restoreFocus: Boolean,
     modifier: Modifier,
+    people: PeopleRowSpec? = null,
+    onSeeAll: ((DiscoverRow) -> Unit)? = null,
 ) {
     val rows = state.visibleRows
     val cw = state.continueWatching
@@ -438,7 +463,10 @@ private fun RowsContent(
                 Text(state.emptyHint, color = AppColors.TextMuted, modifier = Modifier.padding(horizontal = 48.dp))
             }
         }
-        itemsIndexed(rows, key = { _, it -> it.key }) { i, row ->
+        // People sits after the second row (after the last when there are fewer), as its own
+        // item so the pinner can bring it up; the rows below it are one further down the list.
+        val peopleAt = if (people != null) minOf(2, rows.size) else rows.size
+        val rowItem: @Composable (Int, DiscoverRow, Int) -> Unit = { i, row, listIndex ->
             LaunchedEffect(row.key) { vm.onRowVisible(row.key) }
             // The next row's first posters, so they are drawn at once when it scrolls in.
             rows.getOrNull(i + 1)?.let { next -> PrefetchPosters(next.items, serverUrl) }
@@ -451,12 +479,28 @@ private fun RowsContent(
                 cardPad = cardPad,
                 cardModifier = cardModifier,
                 rowSpec = rowSpec,
-                modifier = Modifier.pinOnFocus(pinner, firstRow + i),
+                modifier = Modifier.pinOnFocus(pinner, listIndex),
+                onSeeAll = onSeeAll,
             )
+        }
+        itemsIndexed(rows.subList(0, peopleAt), key = { _, it -> it.key }) { i, row -> rowItem(i, row, firstRow + i) }
+        if (people != null) {
+            item(key = "people") { PeopleRowItem(people, Modifier.pinOnFocus(pinner, firstRow + peopleAt)) }
+        }
+        itemsIndexed(rows.subList(peopleAt, rows.size), key = { _, it -> it.key }) { j, row ->
+            rowItem(peopleAt + j, row, firstRow + peopleAt + 1 + j)
         }
     }
     }
     }
+}
+
+/** What the People row needs: the page's kind ("movie", "series"; null on Home) and where it leads. */
+internal class PeopleRowSpec(val kind: String?, val onOpenPerson: (Int) -> Unit, val onSeeAll: () -> Unit)
+
+@Composable
+private fun PeopleRowItem(spec: PeopleRowSpec, modifier: Modifier) {
+    com.portalcast.tv.ui.people.PeopleRow(kind = spec.kind, onOpenPerson = spec.onOpenPerson, onSeeAll = spec.onSeeAll, modifier = modifier)
 }
 
 @Composable
@@ -556,6 +600,8 @@ private fun MediaRow(
     cardModifier: (String) -> Modifier,
     rowSpec: androidx.compose.foundation.gestures.BringIntoViewSpec,
     modifier: Modifier,
+    /** The last card: every title of the row as a grid. */
+    onSeeAll: ((DiscoverRow) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val titleMenu = com.portalcast.tv.ui.components.LocalTitleMenu.current
@@ -599,7 +645,42 @@ private fun MediaRow(
                     modifier = cardModifier("${row.key}|${item.id}").rememberedIn(memory).bringIntoViewResponder(cardPad),
                 )
             }
+            if (onSeeAll != null && row.items.size >= SEE_ALL_MIN) {
+                item(key = "see-all") {
+                    SeeAllCard(onClick = { onSeeAll(row) }, modifier = cardModifier("${row.key}|see-all").rememberedIn(memory).bringIntoViewResponder(cardPad))
+                }
+            }
         }
+        }
+    }
+}
+
+/** Rows shorter than this show everything already: no "See all". */
+private const val SEE_ALL_MIN = 8
+
+/** A poster-sized card ending a row: opens every title of it. */
+@Composable
+private fun SeeAllCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        modifier = modifier.width(LocalPosterWidth.current).posterAspect(),
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = shape),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        border = androidx.tv.material3.ClickableSurfaceDefaults.border(
+            border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, AppColors.GlassBorder), shape = shape),
+            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, AppColors.Focus), shape = shape),
+        ),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(containerColor = AppColors.GlassFill, focusedContainerColor = AppColors.GlassFillFocused),
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.tv.material3.Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = AppColors.Text,
+                modifier = Modifier.size(40.dp),
+            )
+            Text("See all", style = MaterialTheme.typography.titleSmall, color = AppColors.Text)
         }
     }
 }
@@ -629,7 +710,6 @@ private fun FilterGridContent(
     onOpen: (MediaItem) -> Unit,
     onNearEnd: () -> Unit,
 ) {
-    val hidden by com.portalcast.tv.ui.components.HiddenTitles.ids.collectAsStateWithLifecycle()
     val label = listOfNotNull(
         (grid.query.genres + grid.query.notGenres.map { "not $it" }).takeIf { it.isNotEmpty() }?.joinToString(" + "),
         grid.query.country,
@@ -646,46 +726,78 @@ private fun FilterGridContent(
             grid.loading -> Text("Loading…", color = AppColors.TextMuted, modifier = Modifier.padding(48.dp))
             grid.error != null -> ErrorText(grid.error, Modifier.padding(48.dp))
             grid.items.isEmpty() -> Text("Nothing matches these filters.", color = AppColors.TextMuted, modifier = Modifier.padding(48.dp))
-            else -> {
-                val gridState = rememberLazyGridState()
-                val nearEnd by rememberUpdatedState(onNearEnd)
-                LaunchedEffect(gridState) {
-                    snapshotFlow {
-                        val info = gridState.layoutInfo
-                        (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
-                    }.distinctUntilChanged().collect { (last, total) ->
-                        if (total > 0 && last >= total - PAGE_AHEAD) nearEnd()
-                    }
-                }
-                val memory = rememberFocusMemory()
-                val gridFocus = rememberGridFocus(gridState)
-                LazyVerticalGrid(
-                    // Exactly poster-wide columns: Adaptive made cells wider than the fixed-width
-                    // card, which then sat at the left of its cell with uneven gaps.
-                    columns = GridCells.FixedSize(PosterWidth),
-                    state = gridState,
-                    modifier = Modifier.fillMaxSize().keepColumn(gridFocus, grid.items.size).focusMemory(memory),
-                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    itemsIndexed(grid.items.filterNot { com.portalcast.tv.ui.components.titleContentId(it) in hidden }, key = { _, it -> it.id }) { i, item ->
-                        PosterCard(
-                            title = item.displayTitle,
-                            subtitle = item.displayYear,
-                            imagePath = item.screenshotUri,
-                            serverUrl = serverUrl,
-                            onClick = { onOpen(item) },
-                            onFocused = { hero.item = item },
-                            onLongClick = com.portalcast.tv.ui.components.LocalTitleMenu.current?.let { open -> { open(com.portalcast.tv.ui.components.TitleMenuTarget(item)) } },
-                            channel = item.network,
-                            channelLogo = item.networkLogo,
-                            badge = item.localBadge,
-                            modifier = Modifier.rememberedIn(memory).gridItem(gridFocus, i).revealWithTitle(),
-                        )
-                    }
-                }
-            }
+            else -> TitleGrid(grid.items, serverUrl, hero, onOpen, onNearEnd)
+        }
+    }
+}
+
+/** A row opened with its "See all" card: every title of it as a grid, paging as the row does. */
+@Composable
+private fun RowGridContent(
+    row: DiscoverRow,
+    serverUrl: String?,
+    hero: HeroFocus,
+    onOpen: (MediaItem) -> Unit,
+    onNearEnd: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            row.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = AppColors.Text,
+            modifier = Modifier.padding(horizontal = 48.dp, vertical = 8.dp),
+        )
+        if (row.items.isEmpty()) Text("Loading…", color = AppColors.TextMuted, modifier = Modifier.padding(48.dp))
+        else TitleGrid(row.items, serverUrl, hero, onOpen, onNearEnd)
+    }
+}
+
+/** Titles as a grid of posters, a column per poster width; [onNearEnd] when the end comes near. */
+@Composable
+private fun TitleGrid(
+    items: List<MediaItem>,
+    serverUrl: String?,
+    hero: HeroFocus,
+    onOpen: (MediaItem) -> Unit,
+    onNearEnd: () -> Unit,
+) {
+    val hidden by com.portalcast.tv.ui.components.HiddenTitles.ids.collectAsStateWithLifecycle()
+    val gridState = rememberLazyGridState()
+    val nearEnd by rememberUpdatedState(onNearEnd)
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            val info = gridState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+        }.distinctUntilChanged().collect { (last, total) ->
+            if (total > 0 && last >= total - PAGE_AHEAD) nearEnd()
+        }
+    }
+    val memory = rememberFocusMemory()
+    val gridFocus = rememberGridFocus(gridState)
+    LazyVerticalGrid(
+        // Exactly poster-wide columns: Adaptive made cells wider than the fixed-width
+        // card, which then sat at the left of its cell with uneven gaps.
+        columns = GridCells.FixedSize(PosterWidth),
+        state = gridState,
+        modifier = Modifier.fillMaxSize().keepColumn(gridFocus, items.size).focusMemory(memory),
+        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        itemsIndexed(items.filterNot { com.portalcast.tv.ui.components.titleContentId(it) in hidden }, key = { _, it -> it.id }) { i, item ->
+            PosterCard(
+                title = item.displayTitle,
+                subtitle = item.displayYear,
+                imagePath = item.screenshotUri,
+                serverUrl = serverUrl,
+                onClick = { onOpen(item) },
+                onFocused = { hero.item = item },
+                onLongClick = com.portalcast.tv.ui.components.LocalTitleMenu.current?.let { open -> { open(com.portalcast.tv.ui.components.TitleMenuTarget(item)) } },
+                channel = item.network,
+                channelLogo = item.networkLogo,
+                badge = item.localBadge,
+                modifier = Modifier.rememberedIn(memory).gridItem(gridFocus, i).revealWithTitle(),
+            )
         }
     }
 }
