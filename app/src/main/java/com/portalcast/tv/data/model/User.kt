@@ -39,6 +39,8 @@ data class Preferences(
     val recentSearches: List<String>? = null,
     /** The Sports tab's leagues (servers from 2026-10-22). */
     val sportsLeagues: List<String>? = null,
+    /** The look picked in any client: "classic" | "minimal" | "console" (servers from 2026-12-03). */
+    val theme: String? = null,
 ) {
     /** Encodes only the non-null fields, which is exactly what a partial PUT needs. */
     fun toPatch(): JsonObject = AppJson.encodeToJsonElement(this).jsonObject

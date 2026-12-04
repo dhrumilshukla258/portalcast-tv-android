@@ -112,4 +112,6 @@ internal fun Preferences.mergedWith(patch: Preferences): Preferences = Preferenc
     pinnedCategories = patch.pinnedCategories ?: pinnedCategories,
     categoryOrder = patch.categoryOrder ?: categoryOrder,
     recentSearches = patch.recentSearches ?: recentSearches,
+    sportsLeagues = patch.sportsLeagues ?: sportsLeagues,
+    theme = patch.theme ?: theme,
 )

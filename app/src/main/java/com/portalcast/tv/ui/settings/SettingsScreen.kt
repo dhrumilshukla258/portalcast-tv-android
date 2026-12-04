@@ -42,6 +42,11 @@ import com.portalcast.tv.appContainer
 import com.portalcast.tv.ui.components.TvButton
 import com.portalcast.tv.ui.components.TvButtonStyle
 import com.portalcast.tv.ui.theme.AppColors
+import com.portalcast.tv.ui.theme.ThemeId
+import com.portalcast.tv.ui.theme.paletteOf
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 
 /**
  * Server (read-only), signed-in user, the direct-live-streams toggle and Sign out.
@@ -87,11 +92,21 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(20.dp))
 
+            // The look, the same three as the web app; saved with the account (ui/theme/ThemeSync.kt).
+            SectionLabel("Theme")
+            for (t in ThemeId.entries) {
+                ThemeRow(t, selected = t == AppColors.theme, modifier = if (t == ThemeId.entries.first()) Modifier.focusRequester(firstItem) else Modifier) {
+                    container.themeSync.choose(container.appScope, t)
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            Spacer(Modifier.height(16.dp))
+
             SectionLabel("Playback")
             ListItem(
                 selected = false,
                 onClick = vm::toggleDirectLiveStreams,
-                modifier = Modifier.fillMaxWidth().focusRequester(firstItem),
+                modifier = Modifier.fillMaxWidth(),
                 headlineContent = { Text("Direct live streams") },
                 supportingContent = {
                     Text(
@@ -207,6 +222,41 @@ fun SettingsScreen(onBack: () -> Unit) {
 }
 
 private val RowShape = RoundedCornerShape(10.dp)
+
+/** A theme to pick: its name, what it looks like, and its page, panel and accent colours. */
+@Composable
+private fun ThemeRow(theme: ThemeId, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = paletteOf(theme)
+    ListItem(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        headlineContent = { Text(theme.label) },
+        supportingContent = { Text(theme.description) },
+        leadingContent = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (c in listOf(p.background, p.surfaceVariant, p.primary)) {
+                    Box(Modifier.size(18.dp).background(c, CircleShape).border(1.dp, AppColors.GlassBorder, CircleShape))
+                }
+            }
+        },
+        trailingContent = { if (selected) Text("✓", color = AppColors.Focus) },
+        shape = ListItemDefaults.shape(shape = RowShape),
+        colors = ListItemDefaults.colors(
+            containerColor = AppColors.Surface,
+            contentColor = AppColors.Text,
+            focusedContainerColor = AppColors.SurfaceVariant,
+            focusedContentColor = AppColors.Text,
+            selectedContainerColor = AppColors.Surface,
+            selectedContentColor = AppColors.Text,
+            pressedContainerColor = AppColors.SurfaceVariant,
+            pressedContentColor = AppColors.Text,
+        ),
+        border = ListItemDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, AppColors.Focus), shape = RowShape),
+        ),
+    )
+}
 
 @Composable
 private fun SectionLabel(text: String) {

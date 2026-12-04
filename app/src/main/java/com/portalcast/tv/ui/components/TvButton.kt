@@ -21,7 +21,7 @@ enum class TvButtonStyle { Primary, Secondary, Subtle }
 
 /**
  * tv-material `Button` with the app's focus treatment: when focused the container
- * turns sky-400 with dark text, gains a 2 dp white ring and scales up slightly, so
+ * turns the theme's primary colour with dark text, gains a 2 dp focus ring and scales up slightly, so
  * the focused control is unmistakable from across the room. Pressing (touch) uses
  * the same colours, so the button is usable on a phone too.
  */
@@ -37,7 +37,7 @@ fun TvButton(
 ) {
     val shape = RoundedCornerShape(8.dp)
     val (container, content) = when (style) {
-        TvButtonStyle.Primary -> PrimaryIdle to Color.White
+        TvButtonStyle.Primary -> AppColors.PrimaryIdle to Color.White
         TvButtonStyle.Secondary -> AppColors.SurfaceVariant to AppColors.Text
         TvButtonStyle.Subtle -> Color.Transparent to AppColors.TextMuted
     }
@@ -70,5 +70,3 @@ fun TvButton(
     }
 }
 
-/** sky-700: an unfocused primary button still reads as the main action. */
-private val PrimaryIdle = Color(0xFF0369A1)

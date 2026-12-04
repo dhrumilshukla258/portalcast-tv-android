@@ -79,7 +79,6 @@ fun Modifier.closeOnBack(onClose: () -> Unit): Modifier = onPreviewKeyEvent { e 
 }
 
 private val PanelShape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
-private val PanelFill = Brush.verticalGradient(listOf(Color(0xFF111A2D), Color(0xFF0A1120), AppColors.Background))
 private const val SLIDE_IN_MS = 240
 private const val FADE_IN_MS = 140
 
@@ -160,8 +159,10 @@ fun BoxScope.SidePanel(
             .drawWithCache {
                 // A faint light along the inner edge, fading out at both ends.
                 val light = Brush.verticalGradient(listOf(Color.Transparent, AppColors.GlassBorder, Color.Transparent))
+                // The theme's panel colours; read here, so the cache is rebuilt when the theme changes.
+                val fill = Brush.verticalGradient(listOf(AppColors.PanelTop, AppColors.PanelMid, AppColors.Background))
                 onDrawBehind {
-                    drawRect(PanelFill)
+                    drawRect(fill)
                     drawRect(light, topLeft = Offset.Zero, size = Size(1.dp.toPx(), size.height))
                 }
             }

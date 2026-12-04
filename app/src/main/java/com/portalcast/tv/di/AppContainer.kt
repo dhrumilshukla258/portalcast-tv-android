@@ -143,6 +143,8 @@ class AppContainer(app: Application) {
     val streamResolver: StreamResolver = DefaultStreamResolver(api, sessionStore)
 
     /** Contract 6.2 progress rows: 30 s cadence, two rows per episode, never for live. */
+    /** The viewer's theme: this TV's last one, then the account's (ui/theme/ThemeSync.kt). */
+    val themeSync = com.portalcast.tv.ui.theme.ThemeSync(localPrefs, authRepository, userRepository)
     val progressReporter: ProgressReporter = DefaultProgressReporter(userRepository, sessionStore)
 
     companion object {

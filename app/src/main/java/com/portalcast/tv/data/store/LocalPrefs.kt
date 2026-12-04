@@ -21,14 +21,18 @@ class LocalPrefs(context: Context) {
     val directLiveStreams: Flow<Boolean> = store.data.map { it[KEY_DIRECT_LIVE] ?: false }
     /** Settings › Player: "" = built-in, "ask" = Android's chooser, else an app's package (playback/ExternalPlayer.kt). */
     val externalPlayer: Flow<String> = store.data.map { it[KEY_EXTERNAL_PLAYER] ?: "" }
+    /** The theme last applied here, so the first frame is drawn in it before the account answers. */
+    val theme: Flow<String?> = store.data.map { it[KEY_THEME] }
 
     suspend fun setLastTab(tab: String) = store.edit { it[KEY_LAST_TAB] = tab }
     suspend fun setDirectLiveStreams(direct: Boolean) = store.edit { it[KEY_DIRECT_LIVE] = direct }
     suspend fun setExternalPlayer(choice: String) = store.edit { it[KEY_EXTERNAL_PLAYER] = choice }
+    suspend fun setTheme(key: String) = store.edit { it[KEY_THEME] = key }
 
     private companion object {
         val KEY_LAST_TAB = stringPreferencesKey("last_tab")
         val KEY_DIRECT_LIVE = booleanPreferencesKey("direct_live")
         val KEY_EXTERNAL_PLAYER = stringPreferencesKey("external_player")
+        val KEY_THEME = stringPreferencesKey("theme")
     }
 }

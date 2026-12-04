@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.core.view.doOnPreDraw
+import androidx.lifecycle.lifecycleScope
 import com.portalcast.tv.ui.nav.AppNavHost
 import com.portalcast.tv.ui.theme.PortalcastTheme
 
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
         // is a return to where the viewer was (Home button, a background restart).
         val playIntro = Build.VERSION.SDK_INT >= 25 && savedInstanceState == null
         appReady.value = !playIntro
+        appContainer.themeSync.start(lifecycleScope)
         setContent {
             PortalcastTheme {
                 // The app loads underneath while the intro plays; any key skips it (and is not passed on).
