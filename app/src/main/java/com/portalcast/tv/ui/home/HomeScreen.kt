@@ -420,7 +420,7 @@ fun HomeScreen(
                             onOpenMyLibrary = { type -> library = true; homeCategories = tabOfType(type) },
                             sectionChips = sectionChips,
                             onOpenPerson = onOpenPerson,
-                            onOpenPeople = { peopleKind = null; peopleFrom = HomeTab.DISCOVER; select(HomeTab.PEOPLE) },
+                            onOpenPeople = { peopleKind = null; peopleFrom = HomeTab.DISCOVER; select(HomeTab.PEOPLE); restorePending = true },
                         )
                     }
                     HomeTab.LIVE -> LiveScreen(onPlay = onPlay, restoreFocus = restorePending)
@@ -441,7 +441,7 @@ fun HomeScreen(
                             onOpenMyLibrary = { _ -> library = true; categories = HomeTab.MOVIES },
                             sectionChips = sectionChips,
                             onOpenPerson = onOpenPerson,
-                            onOpenPeople = { peopleKind = "movie"; peopleFrom = HomeTab.MOVIES; select(HomeTab.PEOPLE) },
+                            onOpenPeople = { peopleKind = "movie"; peopleFrom = HomeTab.MOVIES; select(HomeTab.PEOPLE); restorePending = true },
                         )
                     }
                     HomeTab.SERIES -> if (categories == HomeTab.SERIES) {
@@ -454,7 +454,7 @@ fun HomeScreen(
                             onOpenMyLibrary = { _ -> library = true; categories = HomeTab.SERIES },
                             sectionChips = sectionChips,
                             onOpenPerson = onOpenPerson,
-                            onOpenPeople = { peopleKind = "series"; peopleFrom = HomeTab.SERIES; select(HomeTab.PEOPLE) },
+                            onOpenPeople = { peopleKind = "series"; peopleFrom = HomeTab.SERIES; select(HomeTab.PEOPLE); restorePending = true },
                         )
                     }
                 }

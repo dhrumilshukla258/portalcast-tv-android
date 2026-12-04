@@ -210,7 +210,11 @@ fun DiscoverScreen(
     // A row opened with "See all" (its key); Back returns to the rows.
     var expandedRow by rememberSaveable { mutableStateOf<String?>(null) }
     val expanded = expandedRow?.let { k -> state.visibleRows.firstOrNull { it.key == k } }
-    BackHandler(enabled = state.grid == null && expanded != null) { expandedRow = null }
+    // Back from the grid: the rows come back where they were (rowsState) and focus goes onto
+    // the row's "See all" card (the last card focused, vm.lastFocusedKey).
+    var backFromGrid by remember { mutableStateOf(false) }
+    val rowsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    BackHandler(enabled = state.grid == null && expanded != null) { expandedRow = null; backFromGrid = true }
 
     // Until a card is focused the hero shows what the viewer was last watching, with how far in
     // they are (design-system.md, Home), else the first item of the first row.
@@ -251,7 +255,7 @@ fun DiscoverScreen(
                     onOpenFilters = { filtersOpen = true },
                     modifier = Modifier.onSizeChanged { topBarHeightPx = it.height },
                 )
-                RowGridContent(expanded, serverUrl, hero, onOpen = vm::open, onNearEnd = { vm.onRowNearEnd(expanded.key) })
+                RowGridContent(expanded, serverUrl, hero, onOpen = vm::open, onNearEnd = { vm.onRowNearEnd(expanded.key) }, focusFirst = !restoreFocus)
             } else {
                 Column(Modifier.fillMaxWidth().fillMaxHeight(HERO_FRACTION)) {
                     TopBar(
@@ -263,11 +267,13 @@ fun DiscoverScreen(
                     )
                     HeroInfo(hero, Modifier.fillMaxWidth().weight(1f), serverUrl)
                 }
-                RowsContent(
-                    state, serverUrl, vm, hero, restoreFocus, Modifier.fillMaxWidth().weight(1f),
-                    people = if (onOpenPerson != null && onOpenPeople != null) PeopleRowSpec(fixedType, onOpenPerson, onOpenPeople) else null,
-                    onSeeAll = { row -> expandedRow = row.key },
-                )
+                rowsState.SaveableStateProvider("rows") {
+                    RowsContent(
+                        state, serverUrl, vm, hero, restoreFocus || backFromGrid, Modifier.fillMaxWidth().weight(1f),
+                        people = if (onOpenPerson != null && onOpenPeople != null) PeopleRowSpec(fixedType, onOpenPerson, onOpenPeople) else null,
+                        onSeeAll = { row -> backFromGrid = false; expandedRow = row.key },
+                    )
+                }
             }
         }
 
@@ -739,6 +745,8 @@ private fun RowGridContent(
     hero: HeroFocus,
     onOpen: (MediaItem) -> Unit,
     onNearEnd: () -> Unit,
+    /** Opened just now (not back from a title): focus its first title (the card that opened it is gone). */
+    focusFirst: Boolean,
 ) {
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -748,7 +756,7 @@ private fun RowGridContent(
             modifier = Modifier.padding(horizontal = 48.dp, vertical = 8.dp),
         )
         if (row.items.isEmpty()) Text("Loading…", color = AppColors.TextMuted, modifier = Modifier.padding(48.dp))
-        else TitleGrid(row.items, serverUrl, hero, onOpen, onNearEnd)
+        else TitleGrid(row.items, serverUrl, hero, onOpen, onNearEnd, focusFirst)
     }
 }
 
@@ -760,8 +768,14 @@ private fun TitleGrid(
     hero: HeroFocus,
     onOpen: (MediaItem) -> Unit,
     onNearEnd: () -> Unit,
+    focusFirst: Boolean = false,
 ) {
     val hidden by com.portalcast.tv.ui.components.HiddenTitles.ids.collectAsStateWithLifecycle()
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (!focusFirst) return@LaunchedEffect
+        repeat(20) { withFrameNanos { }; if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect }
+    }
     val gridState = rememberLazyGridState()
     val nearEnd by rememberUpdatedState(onNearEnd)
     LaunchedEffect(gridState) {
@@ -796,7 +810,7 @@ private fun TitleGrid(
                 channel = item.network,
                 channelLogo = item.networkLogo,
                 badge = item.localBadge,
-                modifier = Modifier.rememberedIn(memory).gridItem(gridFocus, i).revealWithTitle(),
+                modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier).rememberedIn(memory).gridItem(gridFocus, i).revealWithTitle(),
             )
         }
     }
