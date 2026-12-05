@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.search
 
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.data.repo.DiscoverRepository
 import com.portalcast.tv.data.model.PeopleSearchResult
 import com.portalcast.tv.data.model.FeaturedPerson
@@ -54,7 +55,7 @@ class SearchViewModel(
     private val compute: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
-    enum class Filter(val label: String) { ALL("All"), MOVIES("Movies"), SERIES("Series"), PEOPLE("People"), LIVE("Live TV") }
+    enum class Filter(val label: String) { ALL("All"), MOVIES("Movies"), SERIES("Series"), PEOPLE(Copy.Cast.TITLE), LIVE("Live TV") }
 
     /** One title and all of its versions, in first-seen order. */
     data class TitleGroup(val key: String, val title: String, val variants: List<MediaItem>) {

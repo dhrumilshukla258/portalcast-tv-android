@@ -2,6 +2,7 @@
 
 package com.portalcast.tv.ui.search
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.layout.BoxWithConstraints
 import com.portalcast.tv.ui.components.lineHeightDp
 import com.portalcast.tv.ui.components.posterWidthToFit
@@ -319,7 +320,7 @@ private fun PersonHit.entry() = PersonEntry(
 @Composable
 private fun PeopleResultRow(people: List<PersonHit>, onOpen: (Int) -> Unit, modifier: Modifier, tileModifier: (Int) -> Modifier) {
     Column(modifier) {
-        Text("People · ${people.size}", style = MaterialTheme.typography.titleMedium, color = AppColors.Text, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+        Text("${Copy.Cast.TITLE} · ${people.size}", style = MaterialTheme.typography.titleMedium, color = AppColors.Text, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(vertical = 10.dp, horizontal = 6.dp),
@@ -334,7 +335,7 @@ private fun PeopleResultRow(people: List<PersonHit>, onOpen: (Int) -> Unit, modi
 /** The People filter: everyone found, as a grid. */
 @Composable
 private fun PeopleGrid(people: List<PersonHit>, onOpen: (Int) -> Unit, tileModifier: (Int) -> Modifier) {
-    if (people.isEmpty()) { EmptyPanel("No people found."); return }
+    if (people.isEmpty()) { EmptyPanel(Copy.Cast.NONE_FOUND); return }
     val memory = rememberFocusMemory()
     LazyVerticalGrid(
         columns = GridCells.Adaptive(118.dp),

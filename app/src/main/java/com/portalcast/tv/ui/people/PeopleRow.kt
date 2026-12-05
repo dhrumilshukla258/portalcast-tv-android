@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.people
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,7 @@ fun PeopleRow(
     if (people.size < 4) return
     Column(modifier) {
         Box(Modifier.height(36.dp).padding(start = 48.dp), contentAlignment = Alignment.BottomStart) {
-            Text("People", style = MaterialTheme.typography.titleMedium, color = AppColors.Text, maxLines = 1)
+            Text(Copy.Cast.TITLE, style = MaterialTheme.typography.titleMedium, color = AppColors.Text, maxLines = 1)
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp),

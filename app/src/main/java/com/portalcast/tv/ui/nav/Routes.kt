@@ -1,5 +1,7 @@
 package com.portalcast.tv.ui.nav
 
+import com.portalcast.tv.ui.Copy
+
 /** String routes for navigation-compose. Keep args small: ids and category only. */
 object Routes {
     const val SPLASH = "splash"
@@ -36,7 +38,7 @@ enum class HomeTab(val route: String, val title: String) {
     MOVIES("movies", "Movies"),
     SERIES("series", "Series"),
     SPORTS("sports", "Sports"),
-    PEOPLE("people", "People"),
+    PEOPLE("people", Copy.Cast.TITLE),
     MY_LIST("mylist", "My List");
 
     companion object {

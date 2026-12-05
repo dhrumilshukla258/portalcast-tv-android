@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.people
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +156,7 @@ fun PeopleScreen(
         when {
             state.loading -> LoadingPanel(modifier)
             state.error != null -> ErrorPanel(peopleError(state.error), onRetry = vm::retry, modifier = modifier, requestFocus = true)
-            else -> ErrorPanel("No people to show yet.", onRetry = vm::retry, modifier = modifier)
+            else -> ErrorPanel(Copy.Cast.NONE_YET, onRetry = vm::retry, modifier = modifier)
         }
         if (state.people.isEmpty()) return
     }
@@ -207,8 +208,8 @@ fun PeopleScreen(
 
 private fun peopleError(e: Throwable?): String = when {
     e is UnsupportedOperationException || (e is ApiError.Http && e.code == 404) ->
-        "This server has no People page yet. Update the PortalCast server to get it."
-    else -> e?.message ?: "Couldn't load people."
+        Copy.Cast.OLD_SERVER
+    else -> e?.message ?: Copy.Cast.LOAD_FAILED
 }
 
 @Composable
