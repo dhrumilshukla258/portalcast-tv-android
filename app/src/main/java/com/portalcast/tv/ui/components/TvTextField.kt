@@ -79,6 +79,7 @@ fun TvTextField(
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     fun startEditing() {
+        if (!enabled) return
         editing = true
         openedAtMs = SystemClock.uptimeMillis()
         scope.launch {
@@ -140,8 +141,9 @@ fun TvTextField(
                         else -> false
                     }
                 },
-            enabled = enabled,
-            readOnly = !editing,
+            // Busy ([enabled] false) it cannot be edited but keeps focus: a disabled field loses it, and
+            // after a wrong password sent from the keyboard nothing on the screen had it.
+            readOnly = !editing || !enabled,
             interactionSource = interactionSource,
             singleLine = true,
             textStyle = TextStyle(color = AppColors.Text, fontSize = 20.sp),

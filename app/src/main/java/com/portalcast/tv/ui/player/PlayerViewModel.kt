@@ -53,7 +53,7 @@ data class PlayerUiState(
     val rateLimited: Boolean = false,
     /** Live: the channel picked with up/down that will load once the 800 ms debounce elapses. */
     val pendingChannel: Channel? = null,
-    /** Episode: ≤ 5 min remain and there is a next episode. */
+    /** Episode: near its end (nextEpisodeWindowMs) and there is a next one. */
     val showNextEpisode: Boolean = false,
     val nextEpisodeLoading: Boolean = false,
     /** A 401/403 is being handled by re-resolving the stream. */
@@ -724,7 +724,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** Live only: step through the session playlist; the switch happens after a 2 s pause in key presses. */
+    /** Live only: step through the session playlist; the switch happens after a pause in key presses (CHANNEL_SWITCH_DEBOUNCE_MS). */
     fun channelStep(delta: Int) {
         val s = session as? PlaybackSession.Live ?: return
         val playlist = s.playlist

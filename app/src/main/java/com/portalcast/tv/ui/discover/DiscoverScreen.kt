@@ -10,6 +10,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import com.portalcast.tv.ui.components.ReturnFocus
 import com.portalcast.tv.ui.components.keepColumn
 import com.portalcast.tv.ui.components.gridItem
 import com.portalcast.tv.ui.components.rememberGridFocus
@@ -147,6 +148,9 @@ fun DiscoverScreen(
     @Suppress("UNUSED_PARAMETER") onOpenSearch: () -> Unit = {},
     /** True when coming back from a detail/player: put focus back on the last card. */
     restoreFocus: Boolean = false,
+    /** True when a page opened from the Filters panel was closed: focus goes to the Filters button. */
+    focusFilters: Boolean = false,
+    onFiltersFocused: () -> Unit = {},
     /** "movie" / "series": the Movies or Series tab (one type, no type switch). Null: Home. */
     fixedType: String? = null,
     /** Opens the per-category browse of a type ("movie" / "series"), from the Filters panel. */
@@ -175,23 +179,15 @@ fun DiscoverScreen(
     // The menu came back from a selector's values: it shows in place (SidePanel slideIn).
     var filtersMenuBack by remember { mutableStateOf(false) }
     val filtersButton = remember { FocusRequester() }
-    var refocusFilters by remember { mutableStateOf(false) }
-    LaunchedEffect(refocusFilters) {
-        if (!refocusFilters) return@LaunchedEffect
-        repeat(20) { if (runCatching { filtersButton.requestFocus() }.isSuccess) { refocusFilters = false; return@LaunchedEffect }; delay(40) }
-        refocusFilters = false
-    }
+    var refocusFilters by remember { mutableStateOf(focusFilters) }
+    ReturnFocus(filtersButton.takeIf { refocusFilters }) { refocusFilters = false; onFiltersFocused() }
     var returnFocusTo by remember { mutableStateOf<FilterDim?>(null) }
     val selectorFocus = remember { FilterDim.entries.associateWith { FocusRequester() } }
     // Measured height of the top bar: the open selector list is drawn right under it.
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     val selectorX = remember { mutableStateMapOf<FilterDim, Float>() }
     var screenX by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(returnFocusTo) {
-        val dim = returnFocusTo ?: return@LaunchedEffect
-        repeat(20) { if (runCatching { selectorFocus.getValue(dim).requestFocus() }.isSuccess) { returnFocusTo = null; return@LaunchedEffect }; delay(40) }
-        returnFocusTo = null
-    }
+    ReturnFocus(returnFocusTo?.let { selectorFocus.getValue(it) }) { returnFocusTo = null }
     val hero = remember { HeroFocus() }
 
     LaunchedEffect(Unit) { vm.onScreenShown() }

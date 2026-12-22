@@ -162,7 +162,11 @@ fun HomeScreen(
     // Was Home shown before in this back-stack entry? Then we are coming back from a child
     // screen and the content should restore its own focus.
     var visited by rememberSaveable { mutableStateOf(false) }
-    var restorePending by remember { mutableStateOf(visited) }
+    /** Settings was opened from here; true still when it closes: focus goes back to the gear, also after another theme. */
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var restorePending by remember { mutableStateOf(visited && !settingsOpen) }
+    /** A page opened from the Filters panel (categories, My library) was closed: focus goes to the Filters button. */
+    var backToFilters by remember { mutableStateOf(false) }
     var tabsFocused by remember { mutableStateOf(false) }
     /** The Movies or Series tab showing its per-category browse instead of its rows. */
     var categories by rememberSaveable { mutableStateOf<HomeTab?>(null) }
@@ -178,6 +182,7 @@ fun HomeScreen(
     var contentFocused by remember { mutableStateOf(false) }
     val tabRequesters = remember { HomeTab.entries.associateWith { FocusRequester() } }
     val settingsRequester = remember { FocusRequester() }
+    val tabRowEntry = remember { TabRowEntry(settingsRequester) }
     // The chip just chosen (Movies / Series / Cast): focus returns to it on the next screen.
     val chipRequesters = remember { SectionTabs.associateWith { FocusRequester() } }
     var chipFocus by remember { mutableStateOf<HomeTab?>(null) }
@@ -206,7 +211,10 @@ fun HomeScreen(
     val contentRequester = remember { FocusRequester() }
     LaunchedEffect(current != null) {
         if (current == null) return@LaunchedEffect
-        if (restorePending) {
+        if (settingsOpen) {
+            tabRowEntry.focusSettings { tabsFocused }
+            settingsOpen = false
+        } else if (restorePending) {
             delay(400)
             restorePending = false
             // Back from a child screen: the tab should have restored its own focus. If it didn't,
@@ -226,8 +234,8 @@ fun HomeScreen(
     // Focus recovery: when the focused element disappears (e.g. a Retry button replaced by the
     // content it loaded) nothing on screen has focus and the remote does nothing visible.
     // Move focus into the content (first focusable child), falling back to the tabs.
-    LaunchedEffect(contentFocused, tabsFocused, restorePending, chipFocus) {
-        if (current == null || contentFocused || tabsFocused || restorePending || chipFocus != null) return@LaunchedEffect
+    LaunchedEffect(contentFocused, tabsFocused, restorePending, chipFocus, settingsOpen, backToFilters) {
+        if (current == null || contentFocused || tabsFocused || restorePending || chipFocus != null || settingsOpen || backToFilters) return@LaunchedEffect
         delay(250)
         runCatching { contentRequester.requestFocus() }
         withFrameNanos { }
@@ -320,9 +328,10 @@ fun HomeScreen(
                         }
                         false
                     }
-                    // Entering the tabs (Up from the content) always lands on the CURRENT tab.
+                    // Entering the tabs (Up from the content) always lands on the CURRENT tab
+                    // (back from Settings: on the gear, TabRowEntry).
                     .focusProperties {
-                        enter = { tabRequesters.getValue(topTabOf(current)) }
+                        enter = { tabRowEntry.target(tabRequesters.getValue(topTabOf(current))) }
                     }
                     .focusGroup()
                     .padding(horizontal = 48.dp),
@@ -346,7 +355,7 @@ fun HomeScreen(
                     label = "Settings",
                     icon = Icons.Filled.Settings,
                     selected = false,
-                    onClick = onOpenSettings,
+                    onClick = { settingsOpen = true; onOpenSettings() },
                     onFocused = { tabEdge[0] = 1; pendingSwitch[0]?.cancel() },
                     modifier = Modifier.focusRequester(settingsRequester),
                 )
@@ -407,15 +416,16 @@ fun HomeScreen(
                     )
                     HomeTab.DISCOVER -> when (homeCategories) {
                         HomeTab.MOVIES -> {
-                            BackHandler { homeCategories = null }
+                            BackHandler { homeCategories = null; backToFilters = true }
                             MoviesScreen(onOpenMovie = openMovie, restoreFocus = restorePending, library = library)
                         }
                         HomeTab.SERIES -> {
-                            BackHandler { homeCategories = null }
+                            BackHandler { homeCategories = null; backToFilters = true }
                             SeriesScreen(onOpenSeries = openSeries, restoreFocus = restorePending, library = library)
                         }
                         else -> DiscoverScreen(
                             onOpenMovie = openMovie, onOpenSeries = openSeries, onOpenSearch = { select(HomeTab.SEARCH) }, restoreFocus = restorePending,
+                            focusFilters = backToFilters, onFiltersFocused = { backToFilters = false },
                             onOpenCategories = { type -> library = false; homeCategories = tabOfType(type) },
                             onOpenMyLibrary = { type -> library = true; homeCategories = tabOfType(type) },
                             sectionChips = sectionChips,
@@ -432,11 +442,12 @@ fun HomeScreen(
                     // Movies / Series: Home's layout for one type; Categories opens the per-category
                     // browse, Back returns (design-system.md, Screens).
                     HomeTab.MOVIES -> if (categories == HomeTab.MOVIES) {
-                        BackHandler { categories = null }
+                        BackHandler { categories = null; backToFilters = true }
                         MoviesScreen(onOpenMovie = openMovie, restoreFocus = restorePending, library = library)
                     } else {
                         DiscoverScreen(
                             onOpenMovie = openMovie, onOpenSeries = openSeries, restoreFocus = restorePending, fixedType = "movie",
+                            focusFilters = backToFilters, onFiltersFocused = { backToFilters = false },
                             onOpenCategories = { _ -> library = false; categories = HomeTab.MOVIES },
                             onOpenMyLibrary = { _ -> library = true; categories = HomeTab.MOVIES },
                             sectionChips = sectionChips,
@@ -445,11 +456,12 @@ fun HomeScreen(
                         )
                     }
                     HomeTab.SERIES -> if (categories == HomeTab.SERIES) {
-                        BackHandler { categories = null }
+                        BackHandler { categories = null; backToFilters = true }
                         SeriesScreen(onOpenSeries = openSeries, restoreFocus = restorePending, library = library)
                     } else {
                         DiscoverScreen(
                             onOpenMovie = openMovie, onOpenSeries = openSeries, restoreFocus = restorePending, fixedType = "series",
+                            focusFilters = backToFilters, onFiltersFocused = { backToFilters = false },
                             onOpenCategories = { _ -> library = false; categories = HomeTab.SERIES },
                             onOpenMyLibrary = { _ -> library = true; categories = HomeTab.SERIES },
                             sectionChips = sectionChips,

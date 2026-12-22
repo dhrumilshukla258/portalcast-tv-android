@@ -44,6 +44,8 @@ object Copy {
     object Favourites {
         const val TITLE = "Favourites"
         const val EMPTY = "No favourites yet. Long-press Center (or press Menu) on a channel to add it."
+        /** Holding OK does what the Menu key does, which many remotes lack. */
+        const val HINT = "Press OK to watch · Hold OK: favourite"
         fun notSaved(reason: String) = "Couldn't update favourites: $reason"
     }
 

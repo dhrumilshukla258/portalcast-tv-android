@@ -35,6 +35,7 @@ Search, My List, and a Settings entry. Under the tabs a chips row holds Movies, 
 These three are sections of Home (`HomeTab.MOVIES`, `SERIES`, `PEOPLE`). Up from the content reaches
 the chips and then the tabs; resting on a tab for 350 ms shows its screen, Center at once. The last
 tab is remembered (`LocalPrefs.lastTab`). Back goes to the tabs, then to Home, then out of the app.
+Closing Settings, Filters or a page opened from Filters puts focus back on the button that opened it.
 
 | Screen | What it shows |
 |---|---|

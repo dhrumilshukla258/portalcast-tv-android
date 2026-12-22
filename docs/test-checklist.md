@@ -44,4 +44,5 @@ text entry, `input tap` the field then `input text`.
 ## TV-only (focus)
 - [ ] Every tile reachable with d-pad only; focus visibly highlighted; no focus traps in rows.
 - [ ] Focus is restored to the tile you left when returning from detail/player.
+- [ ] Settings closed (also after another theme): the gear has focus. Filters, IPTV categories and My library closed: the Filters button.
 - [ ] Long content rows scroll the focused item into view.

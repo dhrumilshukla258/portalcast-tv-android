@@ -31,6 +31,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.portalcast.tv.data.model.Channel
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.ui.components.ProgressLine
 import com.portalcast.tv.ui.theme.AppColors
 import com.portalcast.tv.util.ImageUrl
@@ -174,5 +175,5 @@ private fun androidx.compose.foundation.layout.ColumnScope.DetailsBody(
         }
 
         Spacer(Modifier.weight(1f))
-        Text("Press OK to watch · Menu: favourite", style = MaterialTheme.typography.bodySmall, color = AppColors.TextMuted)
+        Text(Copy.Favourites.HINT, style = MaterialTheme.typography.bodySmall, color = AppColors.TextMuted)
 }
