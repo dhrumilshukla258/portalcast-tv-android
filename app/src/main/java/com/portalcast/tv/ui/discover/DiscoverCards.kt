@@ -97,6 +97,18 @@ internal val WideCardWidth: Dp = 300.dp
 /** "8.4" when the rating is a real number above 0, else null. */
 internal fun ratingOrNull(r: String?): String? = r?.trim()?.takeIf { (it.toDoubleOrNull() ?: 0.0) > 0.0 }
 
+/** A poster's top edge: the channel left, "Local" or the rating right; the channel gets the room that one leaves. */
+@Composable
+internal fun PosterBadges(channel: String?, channelLogo: String?, serverUrl: String?, badge: String?, rating: String?) {
+    if (channel == null && badge == null && rating == null) return
+    Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.weight(1f)) {
+            if (channel != null) ChannelBadge(channel, channelLogo, serverUrl)
+        }
+        if (badge != null) LocalBadge(badge) else if (rating != null) RatingBadge(rating)
+    }
+}
+
 /** A dark pill with a star and the rating, top right on posters. */
 @Composable
 internal fun RatingBadge(rating: String, modifier: Modifier = Modifier) {
@@ -297,14 +309,7 @@ internal fun PosterCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (channel != null) {
-                    ChannelBadge(channel, channelLogo, serverUrl, Modifier.align(Alignment.TopStart).padding(6.dp))
-                }
-                if (badge != null) {
-                    LocalBadge(badge, Modifier.align(Alignment.TopEnd).padding(6.dp))
-                } else if (rating != null) {
-                    RatingBadge(rating, Modifier.align(Alignment.TopEnd).padding(6.dp))
-                }
+                PosterBadges(channel, channelLogo, serverUrl, badge, rating)
                 if (progressPercent != null) {
                     Box(
                         Modifier

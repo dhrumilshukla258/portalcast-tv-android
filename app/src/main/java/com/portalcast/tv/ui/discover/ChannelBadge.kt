@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.discover
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -50,7 +51,7 @@ internal fun ChannelBadge(channel: String, logoPath: String?, serverUrl: String?
                 modifier = Modifier.height(height).widthIn(max = height * 3),
             )
         } else {
-            Text(channel, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+            Text(channel, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

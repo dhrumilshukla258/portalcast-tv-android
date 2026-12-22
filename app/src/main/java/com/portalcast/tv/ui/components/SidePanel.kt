@@ -166,7 +166,7 @@ fun BoxScope.SidePanel(
                     drawRect(light, topLeft = Offset.Zero, size = Size(1.dp.toPx(), size.height))
                 }
             }
-            .padding(start = 24.dp, end = 32.dp, top = 24.dp, bottom = 16.dp),
+            .padding(start = 24.dp, end = SafeSide, top = 24.dp, bottom = 16.dp),
     ) {
         Text(title, style = MaterialTheme.typography.headlineSmall, color = AppColors.Text, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 12.dp))

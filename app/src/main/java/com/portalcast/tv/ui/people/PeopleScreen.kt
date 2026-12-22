@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.people
 
+import com.portalcast.tv.ui.components.SafeSide
 import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -161,7 +162,7 @@ fun PeopleScreen(
         if (state.people.isEmpty()) return
     }
 
-    Column(modifier.fillMaxSize().padding(start = 48.dp, end = 32.dp, top = 14.dp)) {
+    Column(modifier.fillMaxSize().padding(start = 48.dp, end = SafeSide, top = 14.dp)) {
         // One row: the sections chips, then the roles (People's filter), then how many.
         // Room beside the chips (moved back by the same amount, so they stay in line): a row
         // clips at its edges, and the focused first chip's grow and ring were cut off on the left

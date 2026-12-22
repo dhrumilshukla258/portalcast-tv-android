@@ -2,6 +2,10 @@
 
 package com.portalcast.tv.ui.player
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.snapshotFlow
+import com.portalcast.tv.ui.components.SafeSide
 import com.portalcast.tv.ui.Copy
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -269,10 +273,23 @@ fun PlayerScreen(
             // focus from a parent into its children, so Retry/Back were unreachable.
             .focusable(enabled = !hasError),
     ) {
+        // The controls' height; the subtitles move over them while they show.
+        var overlayHeight by remember { mutableIntStateOf(0) }
+        val controlsShown = state.overlayVisible && !hasError && state.session != null && !state.isLive
+        val subtitleLift = rememberSubtitleLift(overlayHeight.takeIf { controlsShown })
+        var playerView by remember { mutableStateOf<PlayerView?>(null) }
+        val subtitleBottom = with(LocalDensity.current) { SubtitleBottom.toPx() }
+        LaunchedEffect(playerView) {
+            val view = playerView ?: return@LaunchedEffect
+            snapshotFlow { subtitleLift.value }.collect { lift ->
+                view.subtitleView?.run { setBottomPaddingFraction(subtitlePadding(lift, subtitleBottom, view.height, height)) }
+            }
+        }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 PlayerView(ctx).apply {
+                    playerView = this
                     useController = false
                     // Defensive: keep the Android view out of focus so the remote always reaches
                     // the Compose key handler on the root Box.
@@ -286,7 +303,7 @@ fun PlayerScreen(
                 }
             },
             update = { view -> if (view.player !== vm.player) view.player = vm.player },
-            onRelease = { view -> view.player = null },
+            onRelease = { view -> view.player = null; playerView = null },
         )
 
         val session = state.session
@@ -304,7 +321,7 @@ fun PlayerScreen(
             }
             session != null -> {
                 if (state.overlayVisible) {
-                    VodOverlay(state, barFocused = !controlsFocused) {
+                    VodOverlay(state, barFocused = !controlsFocused, Modifier.onSizeChanged { overlayHeight = it.height }) {
                         PlayerControlRow(
                             state = state,
                             vm = vm,
@@ -331,7 +348,7 @@ fun PlayerScreen(
 
         if (!hasError) StatusPills(state)
         if (!hasError) PlayPauseFlash(flash)
-        state.subtitleText?.let { SubtitleLine(it) }
+        state.subtitleText?.let { SubtitleLine(it, subtitleLift) }
         state.subtitlePanel?.let { SubtitlePanel(it, state.subtitleDelayMs, state.externalSubtitles, subtitlePanelHost) }
 
     }
@@ -385,10 +402,10 @@ private fun BoxScope.StatusPills(state: PlayerUiState) {
         )
     }
     if (state.rateLimited) {
-        Pill(Copy.Player.RATE_LIMITED, Modifier.align(Alignment.TopEnd).padding(32.dp), color = AppColors.Error)
+        Pill(Copy.Player.RATE_LIMITED, Modifier.align(Alignment.TopEnd).padding(SafeSide), color = AppColors.Error)
     }
     if (state.status == PlayerStatus.Paused && !state.isLive) {
-        Pill("Paused", Modifier.align(Alignment.TopStart).padding(32.dp))
+        Pill("Paused", Modifier.align(Alignment.TopStart).padding(SafeSide))
     }
 }
 
@@ -405,7 +422,7 @@ private fun Pill(text: String, modifier: Modifier = Modifier, color: Color = App
 }
 
 @Composable
-private fun BoxScope.VodOverlay(state: PlayerUiState, barFocused: Boolean, controlRow: @Composable () -> Unit) {
+internal fun BoxScope.VodOverlay(state: PlayerUiState, barFocused: Boolean, modifier: Modifier = Modifier, controlRow: @Composable () -> Unit) {
     val session = state.session ?: return
     val (title, subtitle) = when (session) {
         is PlaybackSession.Movie -> session.item.displayTitle to listOfNotNull(session.item.displayYear, session.item.displayGenres).joinToString(" · ")
@@ -425,12 +442,12 @@ private fun BoxScope.VodOverlay(state: PlayerUiState, barFocused: Boolean, contr
     val scrub = state.scrubMs
     val shownMs = scrub ?: state.positionMs
     Column(
-        Modifier
+        modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             // Tall and soft, so the picture shows through above the text.
             .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.92f)))
-            .padding(start = 56.dp, end = 56.dp, top = 72.dp, bottom = 16.dp),
+            .padding(start = 56.dp, end = 56.dp, top = OverlayTopRoom, bottom = 16.dp),
     ) {
         Text(title, style = MaterialTheme.typography.headlineMedium, color = AppColors.Text, fontWeight = FontWeight.SemiBold)
         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = AppColors.TextMuted)

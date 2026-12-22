@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.mylist
 
+import com.portalcast.tv.ui.components.SafeSide
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -159,7 +160,7 @@ fun MyListScreen(
     LaunchedEffect(Unit) { vm.load() }
     val titleMenu = LocalTitleMenu.current
 
-    Column(modifier.fillMaxSize().padding(start = 48.dp, end = 32.dp, top = 20.dp)) {
+    Column(modifier.fillMaxSize().padding(start = 48.dp, end = SafeSide, top = 20.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("My List", style = MaterialTheme.typography.headlineSmall, color = AppColors.Text, modifier = Modifier.padding(end = 14.dp))
             for (s in MyListSection.entries) SectionChip(s.label, s == state.section) { vm.select(s) }

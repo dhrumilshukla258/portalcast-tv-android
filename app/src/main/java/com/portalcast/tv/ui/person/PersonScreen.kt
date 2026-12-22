@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.person
 
+import com.portalcast.tv.ui.components.SafeSide
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.focusable
@@ -126,7 +127,7 @@ fun PersonScreen(id: Int, onOpenMovie: (MediaItem) -> Unit, onOpenSeries: (Media
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(page) { repeat(10) { withFrameNanos { }; if (runCatching { firstFocus.requestFocus() }.isSuccess) return@LaunchedEffect } }
 
-    Row(modifier.fillMaxSize().padding(start = 56.dp, end = 32.dp, top = 40.dp)) {
+    Row(modifier.fillMaxSize().padding(start = 56.dp, end = SafeSide, top = 40.dp)) {
         Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
             PersonPhoto(p.name, p.photo, 160)
             Spacer(Modifier.height(16.dp))

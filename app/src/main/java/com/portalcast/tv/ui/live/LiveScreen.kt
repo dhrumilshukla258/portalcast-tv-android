@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.live
 
+import com.portalcast.tv.ui.components.SafeSide
 import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.ui.components.rememberedIn
 import com.portalcast.tv.ui.components.rememberFocusMemory
@@ -130,22 +131,8 @@ fun LiveScreen(onPlay: () -> Unit, modifier: Modifier = Modifier, restoreFocus: 
         }
     }
 
-    val groupsMemory = rememberFocusMemory()
     Row(modifier.fillMaxSize().padding(top = 32.dp)) {
-        LazyColumn(
-            modifier = Modifier.width(210.dp).fillMaxHeight().focusMemory(groupsMemory),
-            contentPadding = PaddingValues(start = 20.dp, end = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            itemsIndexed(state.groups, key = { i, g -> "$i:${g.id}" }) { _, group ->
-                SideListItem(
-                    text = group.displayTitle,
-                    selected = group.id == state.selectedGroupId,
-                    onClick = { vm.selectGroup(group.id) },
-                    modifier = Modifier.rememberedIn(groupsMemory),
-                )
-            }
-        }
+        LiveGroupList(state.groups, state.selectedGroupId, vm::selectGroup)
 
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
@@ -211,8 +198,28 @@ fun LiveScreen(onPlay: () -> Unit, modifier: Modifier = Modifier, restoreFocus: 
             nowMs = now,
             use24h = use24h,
             serverUrl = serverUrl,
-            modifier = Modifier.width(300.dp).fillMaxHeight().padding(end = 24.dp, bottom = 24.dp),
+            modifier = Modifier.width(316.dp).fillMaxHeight().padding(end = SafeSide, bottom = 24.dp),
         )
+    }
+}
+
+/** Recent, Favourites, All and the server's groups; going back in lands on the last one. */
+@Composable
+internal fun LiveGroupList(groups: List<ChannelGroup>, selectedId: String, onSelect: (String) -> Unit) {
+    val memory = rememberFocusMemory()
+    LazyColumn(
+        modifier = Modifier.width(230.dp).fillMaxHeight().focusMemory(memory),
+        contentPadding = PaddingValues(start = SafeSide, end = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        itemsIndexed(groups, key = { i, g -> "$i:${g.id}" }) { _, group ->
+            SideListItem(
+                text = group.displayTitle,
+                selected = group.id == selectedId,
+                onClick = { onSelect(group.id) },
+                modifier = Modifier.rememberedIn(memory),
+            )
+        }
     }
 }
 

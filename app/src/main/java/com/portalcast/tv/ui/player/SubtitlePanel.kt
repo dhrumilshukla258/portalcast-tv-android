@@ -1,5 +1,15 @@
 package com.portalcast.tv.ui.player
 
+import androidx.media3.common.util.UnstableApi
+import androidx.annotation.OptIn
+import kotlin.math.roundToInt
+import androidx.media3.ui.SubtitleView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.State
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
@@ -284,9 +294,28 @@ fun BoxScope.SubtitlePanel(
     }
 }
 
-/** Downloaded subtitles, drawn by the app (so their timing can be shifted both ways). */
+/** Where the subtitles are without controls: this far from the bottom. */
+internal val SubtitleBottom = 64.dp
+
+/** Room above the controls' text in their shade (VodOverlay), and between it and the subtitles. */
+internal val OverlayTopRoom = 72.dp
+private val SubtitleGap = 8.dp
+
+/**
+ * How far up (px) the subtitles go for controls [overlayHeight] px high, their shade included; 0 when
+ * null (not shown). Read it in layout or draw: it moves smoothly, a value per frame.
+ */
 @Composable
-fun BoxScope.SubtitleLine(text: String) {
+internal fun rememberSubtitleLift(overlayHeight: Int?): State<Float> {
+    val lift = if (overlayHeight == null) 0f else with(LocalDensity.current) {
+        (overlayHeight - (OverlayTopRoom + SubtitleBottom - SubtitleGap).toPx()).coerceAtLeast(0f)
+    }
+    return animateFloatAsState(lift, tween(200), label = "subtitles")
+}
+
+/** Downloaded subtitles, drawn by the app (so their timing can be shifted both ways), over the controls while those show. */
+@Composable
+internal fun BoxScope.SubtitleLine(text: String, lift: State<Float>) {
     Text(
         text,
         style = MaterialTheme.typography.headlineSmall,
@@ -294,8 +323,21 @@ fun BoxScope.SubtitleLine(text: String) {
         textAlign = TextAlign.Center,
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(start = 96.dp, end = 96.dp, bottom = 64.dp)
+            .offset { IntOffset(0, -lift.value.roundToInt()) }
+            .padding(start = 96.dp, end = 96.dp, bottom = SubtitleBottom)
             .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
             .padding(horizontal = 14.dp, vertical = 6.dp),
     )
+}
+
+/**
+ * The same for a built-in track, which PlayerView draws inside the picture: its bottom padding, as a
+ * part of the picture's height. [bottom]: [SubtitleBottom] in px. Lines with a place of their own keep it.
+ */
+@OptIn(UnstableApi::class)
+internal fun subtitlePadding(lift: Float, bottom: Float, viewHeight: Int, pictureHeight: Int): Float {
+    val usual = SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+    if (pictureHeight <= 0) return usual
+    val barUnderIt = (viewHeight - pictureHeight) / 2f
+    return ((lift + minOf(lift, bottom) - barUnderIt) / pictureHeight).coerceIn(usual, 0.8f)
 }

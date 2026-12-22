@@ -2,6 +2,7 @@
 
 package com.portalcast.tv.ui.discover
 
+import com.portalcast.tv.ui.components.SafeSide
 import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
@@ -279,7 +280,7 @@ fun DiscoverScreen(
                 "Opening…",
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(24.dp)
+                    .padding(horizontal = SafeSide, vertical = 24.dp)
                     .background(AppColors.Surface, RoundedCornerShape(8.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 color = AppColors.Text,

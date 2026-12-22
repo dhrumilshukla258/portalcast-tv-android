@@ -1,5 +1,7 @@
 package com.portalcast.tv.ui.movies
 
+import com.portalcast.tv.ui.components.PageSide
+import com.portalcast.tv.ui.components.SafeSide
 import com.portalcast.tv.ui.components.keepColumn
 import com.portalcast.tv.ui.components.gridItem
 import com.portalcast.tv.ui.components.rememberGridFocus
@@ -139,12 +141,12 @@ fun CatalogScreen(
         if (sideVisible) LazyColumn(
             state = sideListState,
             modifier = Modifier
-                .width(240.dp)
+                .width(256.dp)
                 .fillMaxHeight()
                 .focusRequester(sideRequester)
                 .onFocusChanged { if (it.hasFocus) revealSide = false }
                 .focusMemory(groupsMemory),
-            contentPadding = PaddingValues(start = 24.dp, end = 12.dp, bottom = 32.dp),
+            contentPadding = CategoryListPadding,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             itemsIndexed(state.groups, key = { i, g -> "$i:${g.id}" }) { _, group ->
@@ -161,7 +163,7 @@ fun CatalogScreen(
 
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 32.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().padding(start = titlesStart(sideVisible), end = SafeSide, bottom = 8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -213,7 +215,7 @@ fun CatalogScreen(
                                     wantsSide
                                 }
                                 .focusMemory(memory),
-                            contentPadding = PaddingValues(start = 16.dp, end = 32.dp, top = 16.dp, bottom = 32.dp),
+                            contentPadding = PaddingValues(start = titlesStart(sideVisible), end = SafeSide, top = 16.dp, bottom = 32.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             verticalArrangement = Arrangement.spacedBy(24.dp),
                         ) {
@@ -250,6 +252,11 @@ fun CatalogScreen(
 }
 
 private const val GRID_COLUMNS = 5
+
+internal val CategoryListPadding = PaddingValues(start = SafeSide, end = 12.dp, bottom = 32.dp)
+
+/** Where a category's title and posters start: beside the list, or without it as on the other pages. */
+internal fun titlesStart(listShown: Boolean): Dp = if (listShown) 16.dp else PageSide
 
 /** Stamp the browsing category on an item that has none, so detail/playback get a real one. */
 internal fun MediaItem.withCategory(selected: String): MediaItem =
