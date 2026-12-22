@@ -7,16 +7,14 @@ import com.portalcast.tv.data.repo.SeriesRepository
 import com.portalcast.tv.data.repo.ShowProgress
 import com.portalcast.tv.data.repo.UserRepository
 import com.portalcast.tv.data.store.SessionStore
+import com.portalcast.tv.ui.components.ProgressRows
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -30,13 +28,12 @@ import kotlin.math.roundToInt
  * - [markCompleted] writes `completed = true, progress = duration`; for an episode under its file's
  *   id, and the series row then points at the next one, not started ([NextEpisode]), or is
  *   completed after the last. How the rows are read: [ShowProgress];
- * - one write at a time, in the order asked for, so a save never lands after the finish that
- *   followed it (the web app's utils/progressWriter.ts does the same);
- * - [resumePositionMs] = saved progress when > 2 s and not completed;
+ * - how rows get to the server: [ProgressOutbox];
+ * - [resumePositionMs] = saved progress when > 2 s and not completed, read once per playback; nothing is
+ *   saved until it is known, and one that came too late is kept until playback has passed it;
  * - never anything for live TV.
  *
- * [onProgress] is called from the player's 1 s ticker, so it must not suspend; the
- * actual PUT runs on [scope]. Only one save is in flight at a time.
+ * [onProgress] is called from the player's 1 s ticker, so it must not suspend: rows go to the outbox.
  */
 class DefaultProgressReporter(
     private val users: UserRepository,
@@ -44,22 +41,81 @@ class DefaultProgressReporter(
     private val scope: CoroutineScope,
     /** For what follows an episode when the session's siblings do not say. */
     private val series: SeriesRepository? = null,
+    kept: KeptProgress? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ProgressReporter {
 
-    constructor(users: UserRepository, sessionStore: SessionStore, series: SeriesRepository) : this(
+    constructor(users: UserRepository, sessionStore: SessionStore, series: SeriesRepository, kept: KeptProgress) : this(
         users = users,
         hasSession = { sessionStore.session.value != null },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         series = series,
+        kept = kept,
     )
+
+    val outbox = ProgressOutbox(users, scope, kept)
 
     private val lock = Any()
     private var activeKey: String? = null
     private var lastSaveAt: Long = 0L
     /** Position of the last save: a paused player (same position) is not saved again. */
     private var lastSavedPositionMs: Long = -1L
-    @Volatile private var saving = false
+
+    private class Playback(
+        val key: String,
+        /** Its saved position is known, or the viewer chose one: it may be saved. */
+        var known: Boolean,
+    ) {
+        /** What was known when it started: the marks to send along (servers before 2026-12-22 drop them). */
+        var rows: List<ProgressRecord> = emptyList()
+        var started = known
+        /** A saved position that came too late to start from: kept until playback has passed it. */
+        var place = 0.0
+        val position = CompletableDeferred<Double>()
+    }
+
+    @Volatile private var playback: Playback? = null
+
+    private fun start(session: PlaybackSession, chosen: Boolean): Playback {
+        val p = Playback(sessionKey(session), known = chosen)
+        playback = p
+        scope.launch {
+            var tries = 0
+            while (playback === p) {
+                val rows = users.progress().getOrNull()
+                if (rows != null) {
+                    synchronized(lock) {
+                        val saved = savedPosition(session, rows)
+                        if (p.started && !chosen) p.place = saved
+                        p.rows = rows
+                        p.known = true
+                        p.position.complete(saved)
+                    }
+                    return@launch
+                }
+                delay(ProgressOutbox.RETRY_MS[minOf(tries++, ProgressOutbox.RETRY_MS.lastIndex)])
+            }
+        }
+        return p
+    }
+
+    private fun current(session: PlaybackSession): Playback =
+        playback?.takeIf { it.key == sessionKey(session) } ?: start(session, chosen = true)
+
+    override fun positionChosen(session: PlaybackSession) {
+        if (session !is PlaybackSession.Live && hasSession()) start(session, chosen = true)
+    }
+
+    override suspend fun resumePositionMs(session: PlaybackSession): Long? {
+        if (session is PlaybackSession.Live) return null
+        val p = start(session, chosen = false)
+        withTimeoutOrNull(START_WAIT_MS) { p.position.await() }
+        val saved = synchronized(lock) {
+            p.started = true
+            if (p.known) p.position else null
+        }?.await() ?: return null
+        return (saved * 1000).toLong().takeIf { it > 0 }
+    }
 
     override fun onProgress(session: PlaybackSession, positionMs: Long, durationMs: Long) {
         if (session is PlaybackSession.Live) return
@@ -74,7 +130,7 @@ class DefaultProgressReporter(
                 return
             }
             if (now - lastSaveAt < SAVE_INTERVAL_MS) return
-            if (!isSavable(positionMs, durationMs) || saving) return
+            if (!isSavable(positionMs, durationMs)) return
             // Paused (or barely moved): nothing new to tell the server.
             if (lastSavedPositionMs >= 0 && kotlin.math.abs(positionMs - lastSavedPositionMs) < MIN_MOVE_MS) {
                 lastSaveAt = now
@@ -83,15 +139,7 @@ class DefaultProgressReporter(
             lastSaveAt = now
             lastSavedPositionMs = positionMs
         }
-        val turn = turns.incrementAndGet()
-        saving = true
-        scope.launch {
-            try {
-                save(session, positionMs, durationMs, turn)
-            } finally {
-                saving = false
-            }
-        }
+        save(session, positionMs, durationMs)
     }
 
     override suspend fun flush(session: PlaybackSession, positionMs: Long, durationMs: Long) {
@@ -101,103 +149,65 @@ class DefaultProgressReporter(
             lastSaveAt = clock()
         }
         if (!isSavable(positionMs, durationMs)) return
-        save(session, positionMs, durationMs, turns.incrementAndGet())
+        save(session, positionMs, durationMs)
+        outbox.stored()
     }
 
-    /** Writes go one at a time ([Mutex] is first come, first served). */
-    private val writing = Mutex()
-    private val turns = AtomicLong()
-    /** The last finish and its turn: a save asked for before it that gets here later is dropped. */
-    private var finished: Pair<String, Long>? = null
-
-    /** Null: the rows could not be read. */
-    private suspend fun readRows(): List<ProgressRecord>? {
-        users.progress().getOrNull()?.let { return it }
-        delay(READ_RETRY_MS)
-        return users.progress().getOrNull()
-    }
-
-    /** False: it was not stored, after every retry. */
-    private suspend fun writeSurely(record: ProgressRecord): Boolean {
-        for (wait in WRITE_RETRY_MS) {
-            if (users.saveProgress(record).isSuccess) return true
-            delay(wait)
-        }
-        return users.saveProgress(record).isSuccess
-    }
-
-    override suspend fun markCompleted(session: PlaybackSession, durationMs: Long): Boolean {
-        if (session is PlaybackSession.Live || !hasSession()) return true
+    override suspend fun markCompleted(session: PlaybackSession, durationMs: Long) {
+        if (session is PlaybackSession.Live || !hasSession()) return
         val durationSec = durationMs.coerceAtLeast(0L) / 1000.0
-        val meta = buildMeta(session, positionMs = durationMs, durationMs = durationMs) ?: return true
-        val turn = turns.incrementAndGet()
-        // Not cut off half-way when the player closes right after the end.
-        return withContext(NonCancellable) {
-            writing.withLock {
-                finished = sessionKey(session) to turn
-                if (session is PlaybackSession.Episode) finishEpisode(session, meta, durationSec)
-                else rowIds(session).map { writeSurely(ProgressRecord(mediaId = it, progress = durationSec, completed = true, meta = meta.toJson())) }.all { it }
-            }
+        val meta = buildMeta(session, positionMs = durationMs, durationMs = durationMs) ?: return
+        fun row(id: String, completed: Boolean, meta: ProgressMeta) = ProgressRecord(mediaId = id, progress = durationSec, completed = completed, meta = meta.toJson())
+        if (session !is PlaybackSession.Episode) {
+            outbox.put(rowIds(session).map { row(it, true, meta) }, sure = true)
+            outbox.stored()
+            return
         }
+        // The file's row (none when it has the series' id), then the series row, at the finished
+        // episode until the next one is looked up.
+        val show = session.series.id
+        val own = session.fileId == show
+        val also = ShowProgress.alsoWatched(current(session).rows, show) + if (own) listOf(session.fileId, session.episode.id) else emptyList()
+        val ended = row(show, false, meta.copy(ended = true, alsoWatched = also.distinct().ifEmpty { null }))
+        outbox.put(if (own) listOf(ended) else listOf(row(session.fileId, true, meta), ended), sure = true)
+        val since = outbox.turn
+        // On the reporter's scope: the player may close now. However long storing it takes; the show
+        // stays at this episode until then.
+        scope.launch {
+            while (!outbox.stored()) Unit
+            if (!outbox.newerThan(since, show)) lookUp(show, session.siblings, session.category ?: session.series.categoryId)
+        }.join()
     }
 
-    private suspend fun finishEpisode(session: PlaybackSession.Episode, meta: ProgressMeta, durationSec: Double): Boolean {
-        val ownRow = session.fileId != session.series.id
-        // First, and nothing else without it.
-        if (ownRow && !writeSurely(ProgressRecord(mediaId = session.fileId, progress = durationSec, completed = true, meta = meta.toJson()))) return false
-        val rows = readRows()
-        val next = nextAfter(meta, session.series.id, rows, session.siblings, session.category ?: session.series.categoryId)
-        val stored = writeSurely(showRowAfter(meta, session.series.id, durationSec, next, rows))
-        return ownRow || stored
-    }
+    override suspend fun lookUpNext(seriesId: String, loaded: List<MediaItem>): NextLookup =
+        if (hasSession()) lookUp(seriesId, loaded, null) else NextLookup.Unknown
 
-    override suspend fun lookUpNext(seriesId: String, loaded: List<MediaItem>): NextLookup {
-        if (!hasSession()) return NextLookup.Unknown
-        return withContext(NonCancellable) {
-            writing.withLock {
-                val rows = readRows() ?: return@withLock NextLookup.Unknown
-                val row = ShowProgress.continueRow(rows, seriesId) ?: return@withLock NextLookup.Finished
-                val meta = row.parsedMeta
-                if (meta == null || !ShowProgress.isEnded(row)) return@withLock NextLookup.Next(row)
-                val show = meta.mediaId?.takeIf { it.isNotBlank() } ?: row.mediaId
-                val next = nextAfter(meta, show, rows, loaded, meta.categoryId)
-                if (next is NextEpisode.Unknown) return@withLock NextLookup.Unknown
-                val ended = meta.copy(ended = null, watched = null, mirrorOf = null)
-                val showRow = showRowAfter(ended, show, meta.duration?.takeIf { it > 0 } ?: row.progress, next, rows)
-                writeSurely(showRow)
-                if (next is NextEpisode.Found) NextLookup.Next(showRow) else NextLookup.Finished
-            }
-        }
-    }
-
-    /** What follows the finished episode [meta] is about. */
-    private suspend fun nextAfter(meta: ProgressMeta, seriesId: String, rows: List<ProgressRecord>?, loaded: List<MediaItem>, category: String?): NextEpisode {
-        // Without the rows a watched episode could be taken for the next one.
-        val states = ShowProgress.episodeStates(rows ?: return NextEpisode.Unknown)
-        return NextEpisode.find(
+    private suspend fun lookUp(seriesId: String, loaded: List<MediaItem>, category: String?): NextLookup {
+        val since = outbox.turn
+        val rows = (if (outbox.stored()) users.progress().getOrNull() else null) ?: return NextLookup.Unknown
+        playback?.rows = rows
+        val row = ShowProgress.continueRow(rows, seriesId) ?: return NextLookup.Finished
+        val meta = row.parsedMeta
+        if (meta == null || !ShowProgress.isEnded(row)) return NextLookup.Next(row)
+        val show = meta.mediaId?.takeIf { it.isNotBlank() } ?: row.mediaId
+        val states = ShowProgress.episodeStates(rows)
+        val from = category ?: meta.categoryId
+        val next = NextEpisode.find(
             episodeId = listOf(meta.episodeCardId, meta.playbackFileId, meta.id).firstOrNull { !it.isNullOrBlank() }.orEmpty(),
             episodeTitle = meta.episodeTitle,
             seasonId = meta.seasonId.orEmpty(),
             loaded = loaded,
             watched = { states[it]?.watched == true },
-            seasons = { series?.seasons(seriesId, category)?.getOrNull() },
-            page = { season, page -> series?.episodes(seriesId, season, page, category)?.getOrNull() },
+            seasons = { series?.seasons(show, from)?.getOrNull() },
+            page = { season, page -> series?.episodes(show, season, page, from)?.getOrNull() },
         )
-    }
-
-    /**
-     * The series row after an episode was finished: at the next one, not started; completed after the
-     * last; at the finished one (`ended`) when the next could not be looked up.
-     */
-    private fun showRowAfter(meta: ProgressMeta, seriesId: String, durationSec: Double, next: NextEpisode, rows: List<ProgressRecord>?): ProgressRecord {
-        val own = if (meta.playbackFileId == seriesId) listOfNotNull(meta.playbackFileId, meta.episodeCardId) else emptyList()
-        val also = (ShowProgress.alsoWatched(rows.orEmpty(), seriesId) + own).distinct().ifEmpty { null }
-        val atEnd = meta.copy(alsoWatched = also)
-        return when (next) {
-            is NextEpisode.Found -> ProgressRecord(mediaId = seriesId, progress = 0.0, completed = false, meta = notStarted(atEnd, next).toJson())
-            is NextEpisode.None -> ProgressRecord(mediaId = seriesId, progress = durationSec, completed = true, meta = atEnd.toJson())
-            is NextEpisode.Unknown -> ProgressRecord(mediaId = seriesId, progress = durationSec, completed = false, meta = atEnd.copy(ended = true).toJson())
-        }
+        // Something else of this show was saved meanwhile: that is newer.
+        if (next is NextEpisode.Unknown || outbox.newerThan(since, show)) return NextLookup.Unknown
+        val done = meta.copy(ended = null, watched = null, mirrorOf = null)
+        val showRow = if (next is NextEpisode.Found) ProgressRecord(mediaId = show, progress = 0.0, completed = false, meta = notStarted(done, next).toJson())
+        else ProgressRecord(mediaId = show, progress = meta.duration?.takeIf { it > 0 } ?: row.progress, completed = true, meta = done.toJson())
+        outbox.put(listOf(showRow), sure = true)
+        return if (next is NextEpisode.Found) NextLookup.Next(showRow) else NextLookup.Finished
     }
 
     /** The series row's meta at the next episode, not started. */
@@ -221,43 +231,31 @@ class DefaultProgressReporter(
     /** A movie's older row under another id (its file's), kept in step: movie id -> row id. */
     private val legacyRows = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    override suspend fun resumePositionMs(session: PlaybackSession): Long? {
-        val wanted = resumeRowId(session) ?: return null
-        val rows = readRows() ?: return null
-        if (session is PlaybackSession.Episode) return ShowProgress.savedPosition(rows, wanted).takeIf { it > 0 }?.let { (it * 1000).toLong() }
-        val row = com.portalcast.tv.ui.components.ProgressRows.movieRow(rows, wanted) ?: return null
-        if (row.mediaId != wanted) legacyRows[wanted] = row.mediaId
-        if (row.completed || row.progress <= RESUME_MIN_SEC) return null
-        return (row.progress * 1000).toLong()
+    private fun savedPosition(session: PlaybackSession, rows: List<ProgressRecord>): Double {
+        if (session is PlaybackSession.Episode) return ShowProgress.savedPosition(rows, session.fileId)
+        val movie = (session as? PlaybackSession.Movie)?.item?.id ?: return 0.0
+        val row = ProgressRows.movieRow(rows, movie) ?: return 0.0
+        if (row.mediaId != movie) legacyRows[movie] = row.mediaId
+        return (ProgressRows.resumableMs(row) ?: 0L) / 1000.0
     }
 
-    private suspend fun save(session: PlaybackSession, positionMs: Long, durationMs: Long, turn: Long) {
+    private fun save(session: PlaybackSession, positionMs: Long, durationMs: Long) {
         if (!hasSession()) return
         val meta = buildMeta(session, positionMs, durationMs) ?: return
         val progressSec = positionMs / 1000.0
         fun row(id: String, meta: ProgressMeta) = ProgressRecord(mediaId = id, progress = progressSec, completed = false, meta = meta.toJson())
-        withContext(NonCancellable) {
-            writing.withLock<Unit> {
-                val last = finished
-                if (last != null && last.first == sessionKey(session) && turn < last.second) return@withLock
-                if (session !is PlaybackSession.Episode) {
-                    for (id in rowIds(session)) users.saveProgress(row(id, meta))
-                    return@withLock
-                }
-                val show = session.series.id
-                val rows = readRows()
-                if (rows == null) {
-                    // The file's row may hold a mark nobody knows of now: only the series row is written.
-                    if (session.fileId != show) users.saveProgress(row(show, meta))
-                    return@withLock
-                }
-                // Finished before: it says so while it is watched again.
-                val watched = ShowProgress.episodeStates(rows)[session.fileId]?.watched == true
-                val marked = if (watched) meta.copy(watched = true) else meta
-                if (session.fileId != show) users.saveProgress(row(session.fileId, marked))
-                users.saveProgress(row(show, marked.copy(alsoWatched = ShowProgress.alsoWatched(rows, show).ifEmpty { null })))
-            }
+        val p = current(session)
+        val known = synchronized(lock) {
+            if (!p.known || progressSec < p.place) return
+            p.place = 0.0
+            p.rows
         }
+        if (session !is PlaybackSession.Episode) return outbox.put(rowIds(session).map { row(it, meta) }, sure = false)
+        val show = row(session.series.id, meta.copy(alsoWatched = ShowProgress.alsoWatched(known, session.series.id).ifEmpty { null }))
+        // Finished before: it says so while it is watched again.
+        val watched = ShowProgress.episodeStates(known)[session.fileId]?.watched == true
+        val file = row(session.fileId, if (watched) meta.copy(watched = true) else meta)
+        outbox.put(if (session.fileId == session.series.id) listOf(show) else listOf(file, show), sure = false)
     }
 
     /**
@@ -324,18 +322,9 @@ class DefaultProgressReporter(
         }
     }
 
-    private fun rowIds(session: PlaybackSession): List<String> = when (session) {
-        is PlaybackSession.Live -> emptyList()
-        is PlaybackSession.Movie -> listOfNotNull(session.item.id, legacyRows[session.item.id]).distinct()
-        is PlaybackSession.Episode -> listOf(session.fileId, session.series.id).distinct()
-    }
-
-    /** The webui restores from the row keyed by `itemId || mediaId`: the file row for episodes, the movie row for movies. */
-    private fun resumeRowId(session: PlaybackSession): String? = when (session) {
-        is PlaybackSession.Live -> null
-        is PlaybackSession.Movie -> session.item.id
-        is PlaybackSession.Episode -> session.fileId
-    }
+    /** A movie's rows: its own, and an older one under its file's id. */
+    private fun rowIds(session: PlaybackSession): List<String> =
+        (session as? PlaybackSession.Movie)?.item?.id?.let { listOfNotNull(it, legacyRows[it]).distinct() }.orEmpty()
 
     private fun sessionKey(session: PlaybackSession): String = when (session) {
         is PlaybackSession.Live -> "live:${session.channel.id}"
@@ -348,8 +337,8 @@ class DefaultProgressReporter(
         const val MIN_MOVE_MS = 5_000L
         const val COMPLETION_FRACTION = 0.9
         const val RESUME_MIN_SEC = 2.0
-        private const val READ_RETRY_MS = 1_000L
-        private val WRITE_RETRY_MS = listOf(1_000L, 3_000L, 10_000L)
+        /** Playback waits this long for the saved position, then starts without it. */
+        private const val START_WAIT_MS = 5_000L
 
         /** Contract §6.2 skip rules: `currentTime <= 2`, no duration, or ≥ 90 %. */
         fun isSavable(positionMs: Long, durationMs: Long): Boolean {

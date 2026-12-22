@@ -364,7 +364,7 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
 - `PUT /api/user/progress` body `{ mediaId, progress, completed, meta }`
   (**PUT**, the docs say POST). `DELETE /api/user/progress/<urlencoded mediaId>`.
 - Every app writes and reads the rows alike. Reading: `ShowProgress` (web: `src/utils/showProgress.ts`);
-  writing: `DefaultProgressReporter` (web: `src/utils/progressWriter.ts`); cases for both:
+  writing: `DefaultProgressReporter` and `ProgressOutbox` (web: `src/utils/progressWriter.ts`); cases for both:
   `shared-cases/finished-episode.json`.
   - Movies: `mediaId` = movie id. One row.
   - Episodes: **two rows per save** with the same `meta`: the **file row** under the played file's id and
@@ -379,19 +379,25 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
   - Save every **30 s** during playback, on pause, on stop, on back.
   - Skip when `currentTime <= 2`, no duration, or `>= 90 %`.
   - A movie at >= 90 % or `ended`: `completed: true`, `progress = duration`.
-  - An episode at >= 90 % or `ended`: its file row gets `completed: true` and keeps it. Then the show
-    row is written once more: at the next episode, not started (`completed: false`, `progress: 0`;
+  - An episode at >= 90 % or `ended`: its file row gets `completed: true` and keeps it. The show
+    row goes to this episode, `ended: true`, and once the next one is known: to the next episode, not started (`completed: false`, `progress: 0`;
     `id`, `playbackFileId`, `itemId`, `episodeCardId` = that episode's id, `seasonId` its season), or
     `completed: true` after the last. Next = the first unwatched episode after this one in its season,
     else in the later seasons (up to 5; Specials never follow a season). The lists are read a page at a
     time, only as far as needed, at most 20 per lookup.
-  - When the next one could not be looked up (a list failed, or more than 20 were needed) the show row
-    stays at the finished episode, `completed: false`, `ended: true`. The show keeps its card; opening
-    the card or the series page looks the next one up and writes the row.
-  - A write that ends an episode is retried (1, 3, 10 s); no show row before the file row is stored.
-  - One write at a time per app, in order: a save never lands after the finish that followed it.
-  - Rows are read again before each save, for `watched`. When they cannot be read, only the show row is
-    written: the file row may hold a mark. A file starts at the newer of its row and a show row at it.
+  - When the next one cannot be looked up (a list failed, or more than 20 were needed) the show row stays
+    `ended`. The show keeps its card; opening the card or the series page looks again. A lookup is
+    dropped when something newer of the show was saved meanwhile.
+  - Rows go out one at a time, the newest of each id only, so a save never lands after a finish. What
+    ends an episode or a movie is tried until it is stored (1, 3, 10, then every 30 s) and kept on the
+    device (50 rows, per viewer, gone at sign-out); the next start sends it, or only its marks when the
+    server's row is newer.
+  - The rows are read once when a file starts: its position and the marks to send along. Nothing is saved
+    for it until its position is known. Playback waits 5 s for it; one that comes later is kept until
+    playback has passed it.
+  - The server keeps marks too (since 2026-12-22): a row that was `completed` or `watched` stays
+    `watched: true` while in progress, `alsoWatched` keeps the union. On a show row `watched` says
+    nothing about its episode.
   - A file whose id is the series id has only the show row; every write of that row carries its mark on
     in `alsoWatched` (episode and file ids).
   - A not-started row has the episode's id, not a file's: resolve the file (3.3) before playing, and
@@ -399,8 +405,7 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
   - Resume when `progress > 2` and not completed.
   - Never for live TV.
 - Continue Watching: rows by last write (`updatedAt`, else `meta.timestamp`), newest first.
-  - Shows: one card each, from the newest show row only, and only while it is unfinished. One whose
-    episode was finished since is read as `ended`. Rows are of one show when they share
+  - Shows: one card each, from the newest show row only, and only while it is unfinished. Rows are of one show when they share
     `catalogId` or the series id; a row with `meta.mirrorOf` (the server's copy for another version) belongs to the original's show; the
     server's `watched:<content id>` row (`meta.markedWatched`) is a finished show row.
   - Movies: not completed, one per `meta.id ?: itemId ?: mediaId`.
@@ -408,8 +413,8 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
     and the completed ones when it has rows of an older web app (below), which are never deleted. Then
     the file row of the episode in progress; with `meta.watched` it is written back `completed`, as is
     a show row with `alsoWatched`. A not-started episode's file row stays. A movie's card: its own rows.
-- An episode is watched when a row for its episode id or file id is `completed`, `ended` or has
-  `meta.watched`, or the show row's `alsoWatched` names it.
+- An episode is watched when a row for its episode id or file id is `completed` or has
+  `meta.watched`, or the show row is `ended` at it, or the show row's `alsoWatched` names it.
 - Rows of older apps are read as today's (`ShowProgress.currentRows`), not rewritten. Older web apps
   finished an episode by completing the show row and writing, under the finished file's id and the next
   episode's id, a 0 s row with `itemId` = the finished file and `playbackFileId` = the next episode.

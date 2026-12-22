@@ -595,6 +595,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             PlayerUiState(session = newSession, status = PlayerStatus.Loading, overlayVisible = true)
         }
+        if (resumeFromMs != null) reporter.positionChosen(newSession)
         load(newSession, resumeFromMs, forceRefresh)
     }
 
@@ -778,7 +779,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.nextEpisodeLoading) return
         _state.update { it.copy(nextEpisodeLoading = true) }
         viewModelScope.launch {
-            if (!completed) flushNow()
+            flushAsync()
             seriesRepository.resolveEpisodeFile(s.series.id, s.seasonId, next.id).fold(
                 onSuccess = { file ->
                     val fileId = file.id.ifBlank { next.id }
@@ -850,8 +851,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (dur > 0 && completed && player.isPlaying && pos.toDouble() / dur < DefaultProgressReporter.COMPLETION_FRACTION) completed = false
         if (dur > 0 && !completed && pos.toDouble() / dur >= DefaultProgressReporter.COMPLETION_FRACTION) {
             completed = true
-            // Not stored: the next ticks of the same playback try again.
-            viewModelScope.launch { if (!reporter.markCompleted(s, dur) && session == s) completed = false }
+            viewModelScope.launch { reporter.markCompleted(s, dur) }
         }
     }
 
@@ -872,7 +872,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (!completed) {
             completed = true
             val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-            // Not waited for: storing it can take a while, and the reporter keeps the order.
+            // Not waited for: storing it can take a while, and the outbox keeps the order.
             viewModelScope.launch { reporter.markCompleted(s, dur) }
         }
         block()
@@ -943,13 +943,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val pos = player.currentPosition
         val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         viewModelScope.launch { reporter.flush(s, pos, dur) }
-    }
-
-    private suspend fun flushNow() {
-        val s = session ?: return
-        if (s.isLive) return
-        val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-        reporter.flush(s, player.currentPosition, dur)
     }
 
     override fun onCleared() {

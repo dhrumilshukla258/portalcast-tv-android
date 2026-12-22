@@ -26,11 +26,15 @@ import com.portalcast.tv.data.repo.UserRepository
 import com.portalcast.tv.data.repo.VodRepository
 import com.portalcast.tv.data.store.LocalPrefs
 import com.portalcast.tv.data.store.SessionStore
+import com.portalcast.tv.data.repo.UnsentProgress
 import com.portalcast.tv.playback.DefaultProgressReporter
 import com.portalcast.tv.playback.DefaultStreamResolver
 import com.portalcast.tv.playback.ProgressReporter
 import com.portalcast.tv.playback.StreamResolver
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -132,7 +136,8 @@ class AppContainer(app: Application) {
         .create()
 
     val authRepository: AuthRepository = DefaultAuthRepository(api, sessionStore)
-    val userRepository: UserRepository = DefaultUserRepository(api, sessionStore)
+    private val defaultUserRepository = DefaultUserRepository(api, sessionStore)
+    val userRepository: UserRepository = defaultUserRepository
     val liveRepository: LiveRepository = DefaultLiveRepository(api, userRepository, sessionStore, disk = pageStore)
     val vodRepository: VodRepository = DefaultVodRepository(api, sessionStore, disk = pageStore)
     val seriesRepository: SeriesRepository = DefaultSeriesRepository(api, sessionStore, disk = pageStore)
@@ -148,7 +153,16 @@ class AppContainer(app: Application) {
     /** Contract 6.2 progress rows: 30 s cadence, two rows per episode, never for live. */
     /** The viewer's theme: this TV's last one, then the account's (ui/theme/ThemeSync.kt). */
     val themeSync = com.portalcast.tv.ui.theme.ThemeSync(localPrefs, authRepository, userRepository)
-    val progressReporter: ProgressReporter = DefaultProgressReporter(userRepository, sessionStore, seriesRepository)
+    val progressReporter: ProgressReporter =
+        DefaultProgressReporter(userRepository, sessionStore, seriesRepository, UnsentProgress(pageStore)).also { r ->
+            defaultUserRepository.beforeRemoval = r.outbox::settle
+            // Each viewer's own: what the last run could not store goes out at their next start.
+            appScope.launch {
+                sessionStore.session.map { it?.user?.id }.distinctUntilChanged().collectLatest { id ->
+                    if (id == null) r.outbox.forget() else r.outbox.resume()
+                }
+            }
+        }
 
     companion object {
         /** Never actually contacted; [DynamicBaseUrlInterceptor] rewrites every request. */

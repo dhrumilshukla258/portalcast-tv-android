@@ -9,23 +9,31 @@ import com.portalcast.tv.data.repo.FakeSeriesRepository
 import com.portalcast.tv.data.repo.ShowProgress
 import com.portalcast.tv.data.repo.UserRepository
 import com.portalcast.tv.playback.DefaultProgressReporter
+import com.portalcast.tv.playback.KeptProgress
 import com.portalcast.tv.playback.NextEpisode
 import com.portalcast.tv.playback.PlaybackSession
 import com.portalcast.tv.ui.discover.DiscoverViewModel
 import com.portalcast.tv.ui.series.SeriesProgress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -40,6 +48,7 @@ import java.time.Instant
  * What a viewer sees after watching a show, from the file the web app's tests/sharedCases.test.mjs
  * runs too: each step goes through the real reporter into a store of rows, read by the real readers.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FinishedEpisodeCasesTest {
 
     private data class Ep(val key: String, val id: String, val file: String, val name: String, val seasonId: String) {
@@ -65,28 +74,54 @@ class FinishedEpisodeCasesTest {
     }
 
     /** One viewer's stored rows (the server's store) and the app's steps on them. */
-    private class Viewer(private val file: JsonObject, private val show: Show, scope: CoroutineScope) : UserRepository {
+    private class Viewer(
+        private val file: JsonObject,
+        private val show: Show,
+        private val test: TestScope,
+        /** It does not keep marks by itself. */
+        private val oldServer: Boolean,
+    ) : UserRepository {
         val stored = LinkedHashMap<String, ProgressRecord>()
-        private var clock = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
+        /** The rows' clock: the time that passed, and a second for each write. */
+        private var written = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
+        private val clock get() = written + test.testScheduler.currentTime
         private val durationMs = file.getValue("durationSec").jsonPrimitive.long * 1000
-        private var failGets = 0
-        private var failPuts = 0
+        private var fail = JsonObject(emptyMap())
+        private val left = HashMap<String, Int>()
         /** The next write takes a while. */
         private var slow = false
 
-        /** One app's reporter each, on this viewer's server. */
-        private val devices = HashMap<String, DefaultProgressReporter>()
-        private fun reporter(s: JsonObject) = devices.getOrPut(s["device"]?.jsonPrimitive?.content ?: "a") {
-            DefaultProgressReporter(this, { true }, scope, show.repository) { clock }
+        /** One app of this viewer: its reporter, and what it keeps on its device. */
+        private inner class App(device: String) : KeptProgress {
+            private val rows = kept.getOrPut(device) { mutableListOf() }
+            val job = Job(test.coroutineContext[Job])
+            val reporter = DefaultProgressReporter(this@Viewer, { true }, CoroutineScope(test.coroutineContext + job), show.repository, this) { clock }
+            override suspend fun load(): List<ProgressRecord> = rows.toList()
+            override fun keep(rows: List<ProgressRecord>) { this.rows.clear(); this.rows.addAll(rows) }
+        }
+        private val kept = HashMap<String, MutableList<ProgressRecord>>()
+        private val apps = HashMap<String, App>()
+        private fun app(s: JsonObject) = apps.getOrPut(device(s)) { App(device(s)) }
+        private fun device(s: JsonObject) = s["device"]?.jsonPrimitive?.content ?: "a"
+        fun close() = apps.values.forEach { it.job.cancel() }
+
+        /** What the step says of the network: a request that fails, or never answers. */
+        private suspend fun request(kind: String): Boolean {
+            val hangs = left["hang.$kind"] ?: 0
+            if (hangs > 0) { left["hang.$kind"] = hangs - 1; delay(15_000); return false }
+            if ((fail[kind] as? JsonPrimitive)?.booleanOrNull == true) return false
+            val fails = left["fail.$kind"] ?: 0
+            if (fails > 0) left["fail.$kind"] = fails - 1
+            return fails == 0
         }
 
         override suspend fun providerKey(): Result<String> = Result.success("stalker_test")
         override suspend fun preferences(forceRefresh: Boolean): Result<Preferences> = Result.success(Preferences())
         override suspend fun updatePreferences(patch: Preferences): Result<Preferences> = Result.success(patch)
         override suspend fun progress(forceRefresh: Boolean): Result<List<ProgressRecord>> =
-            if (failGets-- > 0) Result.failure(IOException("no rows")) else Result.success(rows())
+            if (request("get")) Result.success(rows()) else Result.failure(IOException("no rows"))
         override suspend fun saveProgress(record: ProgressRecord): Result<Unit> {
-            if (failPuts-- > 0) return Result.failure(IOException("not stored"))
+            if (!request("put")) return Result.failure(IOException("not stored"))
             if (slow) { slow = false; delay(5) }
             put(record)
             return Result.success(Unit)
@@ -96,9 +131,18 @@ class FinishedEpisodeCasesTest {
 
         fun rows(): List<ProgressRecord> = ShowProgress.currentRows(stored.values.toList())
 
+        /** PUT /api/user/progress, marks kept as the server keeps them (viewer_writes.rs keep_marks). */
         private fun put(record: ProgressRecord) {
-            clock += 60_000
-            stored[record.mediaId] = record.copy(updatedAt = Instant.ofEpochMilli(clock).toString())
+            written += 1000
+            val before = stored[record.mediaId]
+            val had = before?.parsedMeta
+            var meta = record.meta
+            if (before != null && !oldServer) {
+                if (!record.completed && (before.completed || had?.watched == true)) meta = JsonObject(meta + ("watched" to JsonPrimitive(true)))
+                val also = had?.alsoWatched.orEmpty()
+                if (also.isNotEmpty()) meta = JsonObject(meta + ("alsoWatched" to JsonArray((also + record.parsedMeta?.alsoWatched.orEmpty()).distinct().map { JsonPrimitive(it) })))
+            }
+            stored[record.mediaId] = record.copy(meta = meta, updatedAt = Instant.ofEpochMilli(clock).toString())
         }
 
         /** {series}, {title}, {1x2.id}...; {ep.*}, {next.*} and {season} for old rows. */
@@ -123,22 +167,35 @@ class FinishedEpisodeCasesTest {
             siblings = show.episodes.filter { it.seasonId == e.seasonId }.take(2).map { it.item }, category = null,
         )
 
-        suspend fun step(s: JsonObject) {
-            val fail = s["fail"]?.jsonObject
-            failGets = fail?.get("get")?.jsonPrimitive?.int ?: 0
-            failPuts = fail?.get("put")?.jsonPrimitive?.int ?: 0
-            show.repository.failing = fail?.get("lookup")?.jsonPrimitive?.boolean == true
-            run(s)
-            failGets = 0
-            failPuts = 0
+        fun step(s: JsonObject) {
+            fail = s["fail"]?.jsonObject ?: JsonObject(emptyMap())
+            left.clear()
+            for (what in listOf("fail", "hang")) s[what]?.jsonObject?.forEach { (kind, n) -> n.jsonPrimitive.intOrNull?.let { left["$what.$kind"] = it } }
+            show.repository.failing = "lookup" in fail
+            val quits = s["quits"] != null
+            val app = app(s)
+            // Told, not waited for: what is stored by the end of the minute is.
+            val job = test.launch { run(s, app) }
+            test.advanceTimeBy(if (quits) 10_000 else 60_000)
+            test.runCurrent()
+            if (quits) { app.job.cancel(); apps.remove(device(s)) }
+            job.cancel()
+            fail = JsonObject(emptyMap())
+            left.clear()
             show.repository.failing = false
         }
 
-        private suspend fun run(s: JsonObject) {
+        private suspend fun run(s: JsonObject, app: App) {
             val ep = s["episode"]?.let { show.episode(it.jsonPrimitive.content) }
+            suspend fun save() = app.reporter.flush(session(ep!!), durationMs * s.getValue("percent").jsonPrimitive.int / 100, durationMs)
             when (val what = s.text("do")) {
-                "watch" -> reporter(s).flush(session(ep!!), durationMs * s.getValue("percent").jsonPrimitive.int / 100, durationMs)
-                "finish" -> reporter(s).markCompleted(session(ep!!), durationMs)
+                "watch" -> {
+                    if (s["chosen"] != null) app.reporter.positionChosen(session(ep!!)) else app.reporter.resumePositionMs(session(ep!!))
+                    save()
+                }
+                "on" -> save()
+                "finish" -> app.reporter.markCompleted(session(ep!!), durationMs)
+                "restart" -> app.reporter.outbox.resume()
                 "old" -> putAll(
                     file.getValue("oldRows").jsonObject.getValue(s.text("rows")).jsonArray,
                     ep, s["next"]?.let { show.episode(it.jsonPrimitive.content) },
@@ -146,10 +203,14 @@ class FinishedEpisodeCasesTest {
                 "together" -> {
                     slow = true
                     coroutineScope {
-                        for (x in s.getValue("steps").jsonArray) launch(start = CoroutineStart.UNDISPATCHED) { run(x.jsonObject) }
+                        for (x in s.getValue("steps").jsonArray) {
+                            launch(start = CoroutineStart.UNDISPATCHED) { run(x.jsonObject, app) }
+                            // The next one starts once this app was told, not once it is stored.
+                            delay(1)
+                        }
                     }
                 }
-                "lookUp" -> reporter(s).lookUpNext(show.id)
+                "lookUp" -> app.reporter.lookUpNext(show.id)
                 "write" -> putAll(s.getValue("rows").jsonArray)
                 "markWatched" -> markWatched()
                 "remove" -> {
@@ -184,8 +245,9 @@ class FinishedEpisodeCasesTest {
             for (show in file.getValue("shows").jsonArray.map { Show(it.jsonObject) }) {
                 if (if (only != null) show.id !in only else show.only) continue
                 val name = "${case.text("name")} (${show.title})"
-                val viewer = Viewer(file, show, this)
+                val viewer = Viewer(file, show, this, case["oldServer"] != null)
                 for (s in case.getValue("steps").jsonArray) viewer.step(s.jsonObject)
+                viewer.close()
                 val rows = viewer.rows()
 
                 val cards = ShowProgress.continueRows(rows)

@@ -167,46 +167,10 @@ object ShowProgress {
 
     /**
      * The rows as the rule writes them, whichever app wrote them: an older web app's hand-over rows
-     * become the finished episode's completed row and a show row at the next episode. A show row whose
-     * episode was finished since (the show row could not be written) is `ended`. Everything that reads
-     * progress reads these ([UserRepository.progress]); nothing is written back.
+     * become the finished episode's completed row and a show row at the next episode. Everything that
+     * reads progress reads these ([UserRepository.progress]); nothing is written back.
      */
-    fun currentRows(records: List<ProgressRecord>): List<ProgressRecord> = withEnded(withoutHandOvers(records))
-
-    private fun withEnded(records: List<ProgressRecord>): List<ProgressRecord> {
-        val rows = records.map { Row(it) }
-        val finished = HashMap<String, Row>()
-        for (r in newestFirst(rows).asReversed()) {
-            if (!r.completed || !r.isSeries || r.isShowRow) continue
-            for (id in r.episodeIds + r.id) finished[id] = r
-        }
-        if (finished.isEmpty()) return records
-        val replaced = HashMap<Row, ProgressRecord>()
-        for (own in Shows(rows).showRows.values) {
-            val top = own.first()
-            if (top.completed || top.ended) continue
-            val done = newestFirst(top.episodeIds.mapNotNull { finished[it] }).firstOrNull() ?: continue
-            if (done.at <= top.at) continue
-            val meta = done.meta.copy(
-                title = done.meta.title?.takeIf { it.isNotBlank() } ?: top.meta.title,
-                name = done.meta.name?.takeIf { it.isNotBlank() } ?: top.meta.name,
-                episodeTitle = done.meta.episodeTitle ?: top.meta.episodeTitle,
-                episodeCardId = done.meta.episodeCardId ?: top.meta.episodeCardId,
-                seasonId = done.meta.seasonId ?: top.meta.seasonId,
-                categoryId = done.meta.categoryId ?: top.meta.categoryId,
-                catalogId = done.meta.catalogId ?: top.meta.catalogId,
-                screenshot_uri = done.meta.screenshot_uri ?: top.meta.screenshot_uri,
-                mediaId = top.meta.mediaId,
-                mirrorOf = top.meta.mirrorOf,
-                alsoWatched = top.meta.alsoWatched,
-                ended = true,
-            )
-            replaced[top] = top.record.copy(progress = done.record.progress, updatedAt = done.record.updatedAt, meta = meta.toJson())
-        }
-        return if (replaced.isEmpty()) records else rows.map { replaced[it] ?: it.record }
-    }
-
-    private fun withoutHandOvers(records: List<ProgressRecord>): List<ProgressRecord> {
+    fun currentRows(records: List<ProgressRecord>): List<ProgressRecord> {
         val rows = records.map { Row(it) }
         if (rows.none { it.isHandOver }) return records
         val shows = Shows(rows)
@@ -221,9 +185,11 @@ object ShowProgress {
             val finished = h.row.itemId
             val showId = rawId((plain.firstOrNull { !it.mirrored } ?: plain.firstOrNull())?.id).ifEmpty { h.key }
             val catalogId = if (h.known) shows.catalogIds[h.key] ?: "series_$showId" else null
-            if (h.row.id == finished) {
+            // The finished file's own row; the next one's too when it was watched before (`watched`: the server).
+            val file = h.row.id
+            if (file == finished || m.watched == true) {
                 val meta = ProgressMeta(
-                    id = finished, itemId = finished, playbackFileId = finished, mediaId = showId, catalogId = catalogId,
+                    id = file, itemId = file, playbackFileId = file, mediaId = showId, catalogId = catalogId,
                     type = "series", is_series = 1, title = m.title, name = m.name,
                     seasonId = m.seasonId, categoryId = m.categoryId, timestamp = m.timestamp,
                 )
@@ -290,7 +256,8 @@ object ShowProgress {
             val ids = if (r.isShowRow) r.episodeIds else r.episodeIds + r.id
             for (id in ids.toSet()) {
                 out[id] = EpisodeState(
-                    watched = finished || m.watched == true || out[id]?.watched == true,
+                    // On the show's row the server's `watched` is about the show, not this episode.
+                    watched = finished || (!r.isShowRow && m.watched == true) || out[id]?.watched == true,
                     percent = if (finished) null else percent,
                 )
             }
@@ -298,16 +265,33 @@ object ShowProgress {
         return out
     }
 
-    /**
-     * Where an episode's file starts, in seconds: its own row, or the show's when that is newer (the
-     * file's row is not written while its mark is unknown). 0 = from the start.
-     */
+    /** Where an episode's file starts, in seconds: what its row says. 0 = from the start. */
     fun savedPosition(records: List<ProgressRecord>, fileId: String): Double {
-        val row = newestFirst(records.map { Row(it) }).firstOrNull { r ->
-            if (!r.isSeries) r.id == fileId
-            else r.pointed == fileId && (r.id == fileId || (r.isShowRow && !r.notStarted && !r.marked))
-        }
-        return if (row == null || row.completed || row.ended || row.position <= STARTED_SEC) 0.0 else row.position
+        val row = records.firstOrNull { it.mediaId == fileId }?.let { Row(it) } ?: return 0.0
+        if ((row.isSeries && row.pointed != fileId) || row.completed || row.ended || row.position <= STARTED_SEC) return 0.0
+        return row.position
+    }
+
+    /** [after] with the marks of the row it replaces, as the server keeps them (viewer_writes.rs keep_marks). */
+    fun keepMarks(before: ProgressRecord, after: ProgressRecord): ProgressRecord {
+        val old = Row(before)
+        val new = Row(after)
+        val watched = !new.completed && !new.isShowRow && (old.completed || old.meta.watched == true)
+        val also = (old.alsoWatched + new.alsoWatched).distinct()
+        if (!watched && also.isEmpty()) return after
+        return after.copy(meta = new.meta.copy(watched = if (watched) true else new.meta.watched, alsoWatched = also.ifEmpty { null }).toJson())
+    }
+
+    /**
+     * What to send for a row this device could not store when it was written: the row itself, or, when
+     * another device wrote a newer one since, that one with this one's marks; null when it has them.
+     */
+    fun keptRow(kept: ProgressRecord, stored: List<ProgressRecord>): ProgressRecord? {
+        val now = stored.map { Row(it) }.firstOrNull { it.record.mediaId == kept.mediaId && !it.mirrored }
+        if (now == null || now.at <= (Row(kept).meta.timestamp ?: 0L)) return kept
+        val merged = keepMarks(kept, now.record.copy(updatedAt = null, backdropPath = null))
+        val marks = Row(merged)
+        return merged.takeUnless { marks.meta.watched == now.meta.watched && marks.alsoWatched.size == now.alsoWatched.size }
     }
 
     /** `meta.alsoWatched` of the show's stored row, which every write of it carries on. */

@@ -70,15 +70,20 @@ interface ProgressReporter {
     fun onProgress(session: PlaybackSession, positionMs: Long, durationMs: Long)
     /** Pause, back, stop: flush immediately. */
     suspend fun flush(session: PlaybackSession, positionMs: Long, durationMs: Long)
-    /** ≥ 90 % or ended. False: it could not be stored, and nothing else was. */
-    suspend fun markCompleted(session: PlaybackSession, durationMs: Long): Boolean
+    /** ≥ 90 % or ended. */
+    suspend fun markCompleted(session: PlaybackSession, durationMs: Long)
     /**
      * The show's row is at a finished episode (`meta.ended`): look up what comes next and store it.
      * @param loaded that episode's season as far as it is loaded.
      */
     suspend fun lookUpNext(seriesId: String, loaded: List<MediaItem> = emptyList()): NextLookup
-    /** Saved resume position in ms, or null when not resumable. */
+    /**
+     * [session] starts to play: its saved position in ms, or null when not resumable (or it takes too
+     * long: it is asked for on, and nothing is saved until it is known).
+     */
     suspend fun resumePositionMs(session: PlaybackSession): Long?
+    /** [session] starts where the viewer said. */
+    fun positionChosen(session: PlaybackSession)
 }
 
 sealed interface NextLookup {

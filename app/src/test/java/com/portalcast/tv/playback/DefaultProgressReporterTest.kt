@@ -24,7 +24,8 @@ class DefaultProgressReporterTest {
         override suspend fun providerKey(): Result<String> = Result.success("stalker_test")
         override suspend fun preferences(forceRefresh: Boolean): Result<Preferences> = Result.success(Preferences())
         override suspend fun updatePreferences(patch: Preferences): Result<Preferences> = Result.success(patch)
-        override suspend fun progress(forceRefresh: Boolean): Result<List<ProgressRecord>> = Result.success(rows)
+        override suspend fun progress(forceRefresh: Boolean): Result<List<ProgressRecord>> =
+            Result.success(rows.ifEmpty { saved.associateBy { it.mediaId }.values.toList() })
         override suspend fun saveProgress(record: ProgressRecord): Result<Unit> { saved += record; return Result.success(Unit) }
         override suspend fun deleteProgress(mediaId: String): Result<Unit> = Result.success(Unit)
         override suspend fun continueWatching(): Result<List<ProgressRecord>> = Result.success(rows)
@@ -209,13 +210,16 @@ class DefaultProgressReporterTest {
 
         repo.saved.clear()
         reporter.markCompleted(episode, 2_400_000)
-        // Episode 3 has episode 4 after it: its file's row is finished, the series row is at episode 4.
-        assertEquals(listOf("ef-5", "s9"), repo.saved.map { it.mediaId })
+        // Episode 3 has episode 4 after it: its file's row is finished, the series row stays at it until
+        // the next one is looked up, then it is at episode 4.
+        assertEquals(listOf("ef-5", "s9", "s9"), repo.saved.map { it.mediaId })
+        assertEquals(true, repo.saved[1].parsedMeta!!.ended)
         val file = repo.saved[0]
         assertTrue(file.completed)
         assertEquals(2400.0, file.progress, 0.001)
         assertEquals("e3", file.parsedMeta!!.episodeCardId)
-        val next = repo.saved[1]
+        val next = repo.saved[2]
+        assertNull(next.parsedMeta!!.ended)
         assertFalse(next.completed)
         assertEquals(0.0, next.progress, 0.001)
         assertEquals("e4", next.parsedMeta!!.playbackFileId)
@@ -228,8 +232,9 @@ class DefaultProgressReporterTest {
         val season = MediaItem(id = "sea2", name = "Season 2")
         repo.saved.clear()
         DefaultProgressReporter(repo, { true }, this, FakeSeriesRepository(listOf(season to listOf(ep3, ep4)))).markCompleted(last, 2_400_000)
-        assertEquals(listOf("ef-6", "s9"), repo.saved.map { it.mediaId })
-        repo.saved.forEach { assertTrue(it.completed); assertEquals(2400.0, it.progress, 0.001) }
+        assertEquals(listOf("ef-6", "s9", "s9"), repo.saved.map { it.mediaId })
+        repo.saved.forEach { assertEquals(2400.0, it.progress, 0.001) }
+        assertEquals(listOf(true, false, true), repo.saved.map { it.completed })
 
         // What follows could not be looked up: the show is not called finished, but stays at this one.
         repo.saved.clear()
@@ -241,17 +246,17 @@ class DefaultProgressReporterTest {
     }
 
     @Test
-    fun `a save asked for before the end but run after it is dropped`() = runTest {
+    fun `a save asked for before the end never lands after it`() = runTest {
         val repo = FakeUserRepository()
         var now = 0L
         val reporter = DefaultProgressReporter(repo, { true }, this) { now }
         reporter.onProgress(episode, 3_000, 2_400_000)
         now += 30_000
-        reporter.onProgress(episode, 1_200_000, 2_400_000) // its coroutine has not run yet
+        reporter.onProgress(episode, 1_200_000, 2_400_000)
         reporter.markCompleted(episode, 2_400_000)
-        val finished = repo.saved.toList()
         runCurrent()
-        assertEquals(finished, repo.saved)
+        assertTrue(repo.saved.last { it.mediaId == "ef-5" }.completed)
+        assertEquals("e4", repo.saved.last { it.mediaId == "s9" }.parsedMeta!!.playbackFileId)
     }
 
     @Test
@@ -261,8 +266,11 @@ class DefaultProgressReporterTest {
         reporter.markCompleted(episode, 2_400_000)
         repo.rows = repo.saved.toList()
         repo.saved.clear()
+        reporter.resumePositionMs(episode)
         reporter.flush(episode, 600_000, 2_400_000)
-        repo.saved.forEach { assertEquals(true, it.parsedMeta!!.watched); assertFalse(it.completed) }
+        val file = repo.saved.single { it.mediaId == "ef-5" }
+        assertEquals(true, file.parsedMeta!!.watched)
+        assertFalse(file.completed)
     }
 
     @Test

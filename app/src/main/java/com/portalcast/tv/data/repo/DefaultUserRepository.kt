@@ -69,7 +69,11 @@ class DefaultUserRepository(
 
     override suspend fun continueWatching(): Result<List<ProgressRecord>> = progress().map { ShowProgress.continueRows(it) }
 
+    /** Set by AppContainer: stores what is on its way first; false when that fails. */
+    var beforeRemoval: suspend () -> Boolean = { true }
+
     override suspend fun removeFromContinue(mediaId: String): Result<Unit> {
+        if (!beforeRemoval()) return Result.failure(ApiError.Network(java.io.IOException("Progress could not be stored")))
         val stored = apiCall(ApiPaths.PROGRESS) { api.progress() }.getOrElse { return Result.failure(it) }
         val removal = ShowProgress.removalOf(stored, mediaId)
         for (id in removal.remove) deleteProgress(id).onFailure { return Result.failure(it) }
