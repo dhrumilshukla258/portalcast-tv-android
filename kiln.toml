@@ -48,10 +48,11 @@ GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, out
 KILN_KEPT = "${cache}"             # what is built and which tests passed, too: kiln empties the checkout
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false -Dorg.gradle.projectcachedir=${cache}/project"
 
-# Build, then install on the TV. Installing closes the app: submit it only when it is not playing.
+# Build the release APK, then install it on the TV: no tests and no lint, `android-tv-check` ran them for the same
+# commit (submit this only after it passed). Installing closes the app: only when it is not playing.
 [platform.android-tv-install]
 needs = ["android-tv"]             # the RTX worker with the TV attached
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle testDebugUnitTest lintRelease assembleRelease"
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle assembleRelease"
 # No `adb wait-for-device`: it waits for ever on a TV that has not allowed this computer
 # (job 1379 held the worker 25 min). `install` fails at once instead.
 test.host = [
