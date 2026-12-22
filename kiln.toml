@@ -12,6 +12,7 @@ android-sdk = "34"                 # platforms;android-34 + build-tools;34.0.0 +
 android-platform-tools = "37.0.3"  # adb for the install
 portalcast-maven = "2"             # = gradle/verification-metadata.xml at the pinned commit
 
+# Before a release: every test, lint, and the APK as it is shipped.
 [platform.android-tv]
 needs = ["android-tv"]             # the RTX worker (the one with the release key)
 build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle testDebugUnitTest lintRelease assembleRelease"
@@ -31,11 +32,11 @@ KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
 
-# Day to day: compile and run the unit tests, nothing else (no R8, no lint, no release APK). The screen
-# tests only when ui/ or res/ changed (-PscreenTests, app/build.gradle.kts).
+# Day to day: compile what changed, and run the unit and screen tests whose code changed since they last passed
+# (kiln/changed.gradle); no R8, no lint, no release APK. android-tv runs every test.
 [platform.android-tv-check]
 needs = ["android-tv"]
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle -PscreenTests=changed testDebugUnitTest"
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle --init-script kiln/changed.gradle testDebugUnitTest"
 outputs = []
 
 [platform.android-tv-check.env]
@@ -44,7 +45,8 @@ ANDROID_HOME = "${toolchain.android-sdk}"
 ANDROID_SDK_ROOT = "${toolchain.android-sdk}"
 KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
-GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
+KILN_KEPT = "${cache}"             # what is built and which tests passed, too: kiln empties the checkout
+GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false -Dorg.gradle.projectcachedir=${cache}/project"
 
 # Build, then install on the TV. Installing closes the app: submit it only when it is not playing.
 [platform.android-tv-install]

@@ -92,6 +92,10 @@ Test on release builds: debug Compose is several times slower on a TV. Unit test
 has; under `testReleaseUnitTest` they fail with "Unable to resolve activity". Releases are built by
 `.github/workflows/release.yml` on a `v*` tag (it runs `testDebugUnitTest lintRelease assembleRelease`).
 
+On kiln (`kiln.toml`): `android-tv-check` day to day, `android-tv` before a release (every test, lint, the APK),
+`android-tv-install` to put it on the TV. The check compiles only what changed and runs only the test classes that reach
+changed code, resources or fixtures since they last passed; it prints what it left out (`kiln/changed.gradle`: how).
+
 Needs a JDK 17 and an Android SDK with `platforms;android-34`, `build-tools;34.0.0` and
 `platform-tools`; point `local.properties` (gitignored) at it with forward slashes
 (`sdk.dir=C:/path/to/Sdk`). The Gradle wrapper is committed. Unit tests are plain JVM:

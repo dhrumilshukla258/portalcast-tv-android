@@ -1,5 +1,3 @@
-import java.security.MessageDigest
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -78,32 +76,6 @@ tasks.withType<Test>().configureEach {
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-    }
-}
-
-// The screen tests (Robolectric) are the slow ones. With -PscreenTests=changed (kiln's day-to-day check)
-// they run only when ui/, res/, they themselves or this file differ from what they last passed on.
-// Without it (full builds, releases) they always run.
-if (providers.gradleProperty("screenTests").orNull == "changed") {
-    val screenTests = fileTree("src/test/java") { include("**/*.kt") }.files.filter { "RobolectricTestRunner" in it.readText() }
-    val seen = fileTree("src/main/java/com/portalcast/tv/ui").files + fileTree("src/main/res").files + screenTests + buildFile
-    val digest = MessageDigest.getInstance("SHA-256")
-    for ((path, file) in seen.map { it.relativeTo(projectDir).invariantSeparatorsPath to it }.sortedBy { it.first }) {
-        digest.update(path.toByteArray())
-        digest.update(file.readBytes())
-    }
-    // Kept between builds, outside the project.
-    val passed = File(gradle.gradleUserHomeDir, "portalcast-screen-tests/" + digest.digest().joinToString("") { "%02x".format(it) })
-    tasks.withType<Test>().configureEach {
-        if (passed.exists()) {
-            exclude(screenTests.map { "**/${it.nameWithoutExtension}*" })
-            logger.lifecycle("Left out, ui/ and res/ are as they last passed: ${screenTests.map { it.nameWithoutExtension }.sorted().joinToString()}")
-        } else {
-            doLast {
-                passed.parentFile.mkdirs()
-                passed.createNewFile()
-            }
-        }
     }
 }
 
