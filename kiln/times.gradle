@@ -53,7 +53,8 @@ gradle.taskGraph.afterTask { task, state ->
     }
     def how = state.skipMessage ?: "done"
     // Kotlin says only with --info why it took everything; what it rewrote shows whether it did.
-    if (bytes > 0 && task.name ==~ /compile.*Kotlin/) {
+    if (state.failure != null) how = "FAILED"   // Kotlin then puts its earlier results back: that is what was written
+    else if (bytes > 0 && task.name ==~ /compile.*Kotlin/) {
         long all = 0
         try { task.outputs.files.files.each { f -> all += (Written.under(f, 0L, { "all" }).values().sum() ?: 0L) as long } } catch (Exception ignored) { }
         how = bytes * 2 > all ? "WHOLE, not only what changed" : "incremental, of ${mb(all)}"
@@ -68,6 +69,8 @@ gradle.buildFinished {
         rows.sort { -it.ms }.take(10).each { println String.format(Locale.ROOT, "  %6.1f s  %8s  %s (%s)", it.ms / 1000d, mb(it.bytes as long), it.path, it.how) }
         def home = gradle.gradleUserHomeDir.toPath()
         def own = Written.under(home.toFile(), begin, { Path p -> def r = home.relativize(p); r.subpath(0, Math.min(2, r.nameCount)).toString().replace('\\', '/') })
+        def temp = Written.under(new File(System.getProperty("java.io.tmpdir")), begin, { "all" }).values().sum() ?: 0L
+        println "The temp folder got: ${mb(temp as long)}"
         println "Gradle's home got: " + (own.sort { -it.value }.take(6).collect { k, v -> "$k ${mb(v as long)}" }.join(", ") ?: "nothing")
     } catch (Exception e) {
         println "TIMES: not measured, $e"

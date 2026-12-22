@@ -36,7 +36,7 @@ GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
 # 30 s, so none is left out. No R8, no lint, no release APK: `android-tv` does those before a release.
 [platform.android-tv-check]
 needs = ["android-tv"]
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/times.gradle testDebugUnitTest"
+build = "${toolchain.jdk}/bin/java.exe kiln/Quick.java ${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/times.gradle testDebugUnitTest"
 outputs = []
 
 [platform.android-tv-check.env]
@@ -54,7 +54,7 @@ GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false -Dorg.gradle.projectcachedir=${cache
 # Installing closes the app: only when it is not playing.
 [platform.android-tv-install]
 needs = ["android-tv"]             # the RTX worker with the TV attached
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/times.gradle assembleRelease -x lintVitalRelease"
+build = "${toolchain.jdk}/bin/java.exe kiln/Quick.java ${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/times.gradle assembleRelease -x lintVitalRelease"
 # No `adb wait-for-device`: it waits for ever on a TV that has not allowed this computer
 # (job 1379 held the worker 25 min). `install` fails at once instead.
 test.host = [

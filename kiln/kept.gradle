@@ -4,13 +4,33 @@
 // kiln empties the checkout for every commit. What Gradle builds therefore goes to KILN_KEPT, so it finds its last results
 // and the Kotlin compiler takes only what changed (with org.gradle.projectcachedir there too). Gradle's build cache is
 // off in these jobs: it would pack and store every result a second time.
+//
+// Only a build that came to its end leaves something to build on. One broken off or failed in the middle of a compile
+// can leave results in which Kotlin no longer finds the top-level functions of unchanged files ("Unresolved reference").
+// So "complete" is taken away at the start and put back at the end; without it everything kept is deleted first.
 def kept = System.getenv("KILN_KEPT")
 if (!kept) return
+
+def complete = null
+def builtOnKept = false
+def failedToBuild = false
 
 beforeProject { project ->
     // The lane is in the checkout's name: two lanes must not build into one folder.
     def lane = project.rootDir.name.contains("@") ? project.rootDir.name.split("@").last() : "main"
-    project.layout.buildDirectory.set(new File(kept, "b/" + lane + "/" + (project == project.rootProject ? "root" : project.name)))
+    def home = new File(kept, "b/" + lane)
+    if (project == project.rootProject) {
+        complete = new File(home, "complete")
+        builtOnKept = complete.exists()
+        if (!builtOnKept && home.exists()) {
+            println "The last build here did not come to its end: nothing of it is used, everything is built anew."
+            // The Kotlin compiler of the build before may hold its files for a moment.
+            for (int i = 0; home.exists() && !home.deleteDir() && i < 20; i++) sleep(500)
+            if (home.exists()) throw new GradleException("Could not delete $home")
+        }
+        if (builtOnKept && !complete.delete()) throw new GradleException("Could not delete $complete")
+    }
+    project.layout.buildDirectory.set(new File(home, project == project.rootProject ? "root" : project.name))
 
     // kiln takes the APK from the checkout. Part of assembleRelease, so only after it was built without a failure.
     project.tasks.configureEach { task ->
@@ -23,4 +43,15 @@ beforeProject { project ->
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         }
     }
+}
+
+gradle.taskGraph.afterTask { task, state ->
+    if (state.failure != null && !(task instanceof Test)) failedToBuild = true
+}
+gradle.buildFinished {
+    if (complete == null) return
+    if (!failedToBuild) {
+        complete.parentFile.mkdirs()
+        complete.createNewFile()
+    } else if (builtOnKept && System.getenv("KILN_AGAIN")) new File(System.getenv("KILN_AGAIN")).createNewFile()   // Quick.java
 }
