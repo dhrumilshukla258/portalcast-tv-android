@@ -6,6 +6,9 @@ import com.portalcast.tv.data.fixture
 import com.portalcast.tv.data.json
 import com.portalcast.tv.data.net.ApiError
 import com.portalcast.tv.data.net.AppJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -26,6 +29,21 @@ class LiveRepositoryTest {
 
     @Before fun start() { server = MockWebServer().also { it.start() } }
     @After fun stop() { server.shutdown() }
+
+    /** An account that keeps what is saved, as the server does; a read takes a moment. */
+    private class Account {
+        private var preferences = AppJson.parseToJsonElement(fixture("profile")).jsonObject["preferences"]!!.jsonObject
+
+        @Synchronized fun change(key: String, value: String) { preferences = JsonObject(preferences + (key to AppJson.parseToJsonElement(value))) }
+        @Synchronized fun favorites() = preferences["favorites"]!!.jsonArray.map { it.jsonPrimitive.content }
+        @Synchronized private fun answer() = json("""{"id":1,"email":"tv@example.com","success":true,"preferences":$preferences}""")
+        @Synchronized private fun save(patch: JsonObject) { preferences = JsonObject(preferences + patch) }
+
+        fun on(stack: TestStack) = apply {
+            stack.routes.get("/api/user/profile") { answer().also { Thread.sleep(100) } }
+            stack.routes.on("PUT", "/api/user/preferences") { save(it.bodyJson()); answer() }
+        }
+    }
 
     private fun echoPreferences(request: RecordedRequest): MockResponse {
         val current = AppJson.parseToJsonElement(fixture("profile")).jsonObject["preferences"]!!.jsonObject
@@ -158,24 +176,42 @@ class LiveRepositoryTest {
     }
 
     @Test
-    fun `toggleFavorite sends the whole list each time`() = runBlocking {
+    fun `setFavorite sends the whole list each time`() = runBlocking {
         val stack = TestStack(server)
-        stack.routes.get("/api/user/profile", "profile")
-        stack.routes.on("PUT", "/api/user/preferences") { echoPreferences(it) }
+        Account().on(stack)
 
         assertEquals(listOf("1", "2"), stack.live.favorites().getOrThrow())
 
-        val added = stack.live.toggleFavorite("3").getOrThrow()
+        val added = stack.live.setFavorite("3", on = true).getOrThrow()
         assertEquals(listOf("1", "2", "3"), added)
         val firstBody = stack.routes.requests("PUT", "/api/user/preferences")[0].bodyJson()
         assertEquals(setOf("favorites"), firstBody.keys)
         assertEquals(listOf("1", "2", "3"), firstBody["favorites"]!!.jsonArray.map { it.jsonPrimitive.content })
 
-        val removed = stack.live.toggleFavorite("1").getOrThrow()
+        val removed = stack.live.setFavorite("1", on = false).getOrThrow()
         assertEquals(listOf("2", "3"), removed)
         val secondBody = stack.routes.requests("PUT", "/api/user/preferences")[1].bodyJson()
         assertEquals(listOf("2", "3"), secondBody["favorites"]!!.jsonArray.map { it.jsonPrimitive.content })
-        assertEquals("favourites come from the cached preferences", 1, stack.routes.count("GET", "/api/user/profile"))
+    }
+
+    @Test
+    fun `two quick stars are both kept`() = runBlocking {
+        val stack = TestStack(server)
+        val account = Account().on(stack)
+        listOf("3", "4").map { async(Dispatchers.IO) { stack.live.setFavorite(it, on = true).getOrThrow() } }.awaitAll()
+        assertEquals(setOf("1", "2", "3", "4"), account.favorites().toSet())
+    }
+
+    @Test
+    fun `a favourite added on another device stays`() = runBlocking {
+        val stack = TestStack(server)
+        val account = Account().on(stack)
+        assertEquals(listOf("1", "2"), stack.live.favorites().getOrThrow())
+        account.change("favorites", "[\"1\",\"2\",\"9\"]")
+        assertEquals(listOf("1", "2", "9", "3"), stack.live.setFavorite("3", on = true).getOrThrow())
+        // Starred there already: it is not taken off here.
+        assertEquals(listOf("1", "2", "9", "3"), stack.live.setFavorite("9", on = true).getOrThrow())
+        assertEquals(listOf("1", "2", "9", "3"), account.favorites())
     }
 
     @Test
@@ -223,7 +259,7 @@ class LiveRepositoryTest {
         stack.routes.on("PUT", "/api/user/preferences") { echoPreferences(it) }
 
         stack.live.recordRecent("1", "7")
-        assertTrue(stack.live.toggleFavorite("1").isFailure)
+        assertTrue(stack.live.setFavorite("1", on = true).isFailure)
         assertTrue(stack.users.changePreferences { it.copy(recentSearches = listOf("dark")) }.isFailure)
         assertEquals(0, stack.routes.count("PUT", "/api/user/preferences"))
 

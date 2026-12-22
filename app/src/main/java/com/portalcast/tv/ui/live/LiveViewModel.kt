@@ -144,16 +144,20 @@ class LiveViewModel(
         }
     }
 
+    private var favoriteTurn = 0
+
     /** Optimistic favourite toggle; reverted with a notice when the PUT fails. */
     fun toggleFavorite(channel: Channel) {
-        val before = _state.value.favorites
-        val optimistic = if (channel.id in before) before - channel.id else before + channel.id
-        _state.update { it.copy(favorites = optimistic, notice = null).withVisible() }
+        val on = channel.id !in _state.value.favorites
+        fun Set<String>.with(starred: Boolean) = if (starred) this + channel.id else this - channel.id
+        val mine = ++favoriteTurn
+        _state.update { it.copy(favorites = it.favorites.with(on), notice = null).withVisible() }
         viewModelScope.launch {
-            live.toggleFavorite(channel.id).fold(
-                onSuccess = { list -> _state.update { it.copy(favorites = list.toSet()).withVisible() } },
+            live.setFavorite(channel.id, on).fold(
+                // Not under a later star, which this answer does not have yet.
+                onSuccess = { list -> if (mine == favoriteTurn) _state.update { it.copy(favorites = list.toSet()).withVisible() } },
                 onFailure = { e ->
-                    _state.update { it.copy(favorites = before, notice = "Couldn't update favourites: ${e.panelMessage()}").withVisible() }
+                    _state.update { it.copy(favorites = it.favorites.with(!on), notice = "Couldn't update favourites: ${e.panelMessage()}").withVisible() }
                 },
             )
         }

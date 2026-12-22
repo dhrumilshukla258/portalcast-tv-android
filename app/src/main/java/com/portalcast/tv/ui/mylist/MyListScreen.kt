@@ -130,7 +130,7 @@ class MyListViewModel(private val discover: DiscoverRepository, private val live
     /** Remove a channel's star (hold Center on it). */
     fun unstar(channel: Channel) {
         _state.update { it.copy(channels = it.channels?.filterNot { c -> c.id == channel.id }) }
-        viewModelScope.launch { if (live.toggleFavorite(channel.id).isFailure) load() }
+        viewModelScope.launch { if (live.setFavorite(channel.id, on = false).isFailure) load() }
     }
 
     fun play(channel: Channel) {

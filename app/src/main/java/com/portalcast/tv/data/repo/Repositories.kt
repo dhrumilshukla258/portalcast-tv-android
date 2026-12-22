@@ -49,11 +49,12 @@ interface UserRepository {
     /** Sends only the non-null fields of [patch]; maps must be whole. Returns merged prefs. */
     suspend fun updatePreferences(patch: Preferences): Result<Preferences>
     /**
-     * Saves a list or map made from the account's own. When those cannot be read nothing is sent: the
-     * server replaces the whole list, so one made from nothing would wipe it.
+     * Saves a list or map made from the account's own, as the server has it now: another device may
+     * have changed it. When that cannot be read nothing is sent: the server replaces the whole list,
+     * so one made from nothing would wipe it. One change at a time ([DefaultUserRepository]).
      */
     suspend fun changePreferences(change: (Preferences) -> Preferences): Result<Preferences> {
-        val now = preferences().getOrElse { return Result.failure(it) }
+        val now = preferences(forceRefresh = true).getOrElse { return Result.failure(it) }
         return updatePreferences(change(now))
     }
     /** The viewer's rows, older apps' rows read as today's ([ShowProgress.currentRows]). */
@@ -82,7 +83,8 @@ interface LiveRepository {
     /** null when the server has no EPG yet. Cached; refresh every 30 min while Live is visible. */
     suspend fun epg(forceRefresh: Boolean = false): Result<EpgData?>
     suspend fun favorites(): Result<List<String>>
-    suspend fun toggleFavorite(channelId: String): Result<List<String>>
+    /** [on]: what the viewer asked for; another device may have done it already. */
+    suspend fun setFavorite(channelId: String, on: Boolean): Result<List<String>>
     suspend fun recordRecent(channelId: String, groupId: String?)
 }
 

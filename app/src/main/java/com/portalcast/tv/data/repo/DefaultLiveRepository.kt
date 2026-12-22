@@ -100,11 +100,15 @@ class DefaultLiveRepository(
 
     override suspend fun favorites(): Result<List<String>> = users.preferences().map { it.favorites.orEmpty() }
 
-    override suspend fun toggleFavorite(channelId: String): Result<List<String>> {
+    override suspend fun setFavorite(channelId: String, on: Boolean): Result<List<String>> {
         var next = emptyList<String>()
         return users.changePreferences { prefs ->
             val current = prefs.favorites.orEmpty()
-            next = if (channelId in current) current.filterNot { it == channelId } else current + channelId
+            next = when {
+                !on -> current.filterNot { it == channelId }
+                channelId in current -> current
+                else -> current + channelId
+            }
             Preferences(favorites = next)
         }.map { it.favorites ?: next }
     }
