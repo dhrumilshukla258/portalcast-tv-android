@@ -2,6 +2,7 @@
 
 package com.portalcast.tv.ui.discover
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Dp
@@ -731,7 +732,7 @@ private fun FilterGridContent(
         when {
             grid.loading -> Text("Loading…", color = AppColors.TextMuted, modifier = Modifier.padding(48.dp))
             grid.error != null -> ErrorText(grid.error, Modifier.padding(48.dp))
-            grid.items.isEmpty() -> Text("Nothing matches these filters.", color = AppColors.TextMuted, modifier = Modifier.padding(48.dp))
+            grid.items.isEmpty() -> Text(Copy.Discover.NO_MATCH, color = AppColors.TextMuted, modifier = Modifier.padding(48.dp))
             else -> TitleGrid(grid.items, serverUrl, hero, onOpen, onNearEnd)
         }
     }

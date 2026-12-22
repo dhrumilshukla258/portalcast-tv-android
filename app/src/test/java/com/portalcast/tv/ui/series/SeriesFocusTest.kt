@@ -6,6 +6,10 @@ import com.portalcast.tv.data.model.ProgressMeta
 import com.portalcast.tv.data.model.ProgressRecord
 import com.portalcast.tv.data.repo.FakeSeriesRepository
 import com.portalcast.tv.data.repo.UserRepository
+import com.portalcast.tv.playback.NextLookup
+import com.portalcast.tv.playback.PlaybackSession
+import com.portalcast.tv.playback.ProgressReporter
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.ui.components.PagedList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,10 +33,10 @@ class SeriesFocusTest {
     private val show = FakeSeriesRepository(listOf(MediaItem(id = "sea1", name = "Season 1") to episodes))
 
     /** Progress answers after [ms]: at episode 3, or not at all. */
-    private class SlowUser(private val ms: Long, private val fails: Boolean = false) : UserRepository {
+    private class SlowUser(private val ms: Long, private val fails: Boolean = false, private val ended: Boolean = false) : UserRepository {
         private val meta = ProgressMeta(
             id = "e3", itemId = "e3", playbackFileId = "e3", mediaId = "s1", seasonId = "sea1",
-            type = "series", title = "Show", currentTime = 600.0, duration = 2400.0,
+            type = "series", title = "Show", currentTime = 600.0, duration = 2400.0, ended = true.takeIf { ended },
         )
         override suspend fun providerKey(): Result<String> = Result.success("p")
         override suspend fun preferences(forceRefresh: Boolean): Result<Preferences> = Result.success(Preferences())
@@ -68,6 +72,27 @@ class SeriesFocusTest {
         assertNull(initialFocusTarget(slow.state.value, null))
         advanceTimeBy(200)
         assertEquals("ep:e1", initialFocusTarget(slow.state.value, null))
+    }
+
+    /** Looks up nothing but says [next]. */
+    private class Lookup(private val next: NextLookup) : ProgressReporter {
+        override fun onProgress(session: PlaybackSession, positionMs: Long, durationMs: Long) = Unit
+        override suspend fun flush(session: PlaybackSession, positionMs: Long, durationMs: Long) = Unit
+        override suspend fun markCompleted(session: PlaybackSession, durationMs: Long) = Unit
+        override suspend fun lookUpNext(seriesId: String, loaded: List<MediaItem>): NextLookup = next
+        override suspend fun resumePositionMs(session: PlaybackSession): Long? = null
+        override fun positionChosen(session: PlaybackSession) = Unit
+    }
+
+    @Test fun `after the last finished episode the page says why nothing goes on`() = runTest(dispatcher) {
+        for ((next, text) in listOf(NextLookup.Finished to Copy.Continue.ALL_WATCHED, NextLookup.Unknown to Copy.Continue.NEXT_NOT_FOUND)) {
+            val vm = SeriesDetailViewModel("s1", "*", show, SlowUser(100, ended = true), progress = Lookup(next))
+            advanceTimeBy(1_000)
+            assertEquals(text, vm.state.value.nextNotice)
+        }
+        val going = SeriesDetailViewModel("s1", "*", show, SlowUser(100), progress = Lookup(NextLookup.Finished))
+        advanceTimeBy(1_000)
+        assertNull(going.state.value.nextNotice)
     }
 
     @Test fun `back from the player the last episode keeps the focus`() {

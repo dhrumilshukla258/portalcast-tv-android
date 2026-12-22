@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.player
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -115,7 +116,7 @@ fun PlayerControlRow(
         ControlButton("Back ${step / 1000} s", onClick = { vm.seekBy(-step) }) { SeekIcon(forward = false, seconds = step / 1000) }
         ControlButton("Forward ${step / 1000} s", onClick = { vm.seekBy(step) }) { SeekIcon(forward = true, seconds = step / 1000) }
         if (hasNext) {
-            ControlButton("Next episode", onClick = vm::playNextEpisode) { Icon(PlayerIcons.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp)) }
+            ControlButton(Copy.Player.NEXT_EPISODE, onClick = vm::playNextEpisode) { Icon(PlayerIcons.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp)) }
         }
         ControlButton(
             if (state.externalSubtitles) "Subtitles · online" else "Subtitles",

@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.components
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -69,7 +70,7 @@ fun PeopleRow(details: TitleDetails?, onOpenPerson: (PersonCredit) -> Unit, modi
     if (people.isEmpty()) return
     Column(modifier) {
         Spacer(Modifier.height(18.dp))
-        Text("Cast & crew", style = MaterialTheme.typography.labelLarge, color = AppColors.TextMuted)
+        Text(Copy.Cast.CREW, style = MaterialTheme.typography.labelLarge, color = AppColors.TextMuted)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             // Room for the focus scale and ring inside the row, which clips its children.
@@ -148,7 +149,7 @@ fun CastAndCrewDialog(title: String, details: TitleDetails, onOpenPerson: (Perso
                 .background(AppColors.Surface, RoundedCornerShape(16.dp))
                 .padding(28.dp),
         ) {
-            Text("$title · Cast & crew", style = MaterialTheme.typography.headlineSmall, color = AppColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$title · ${Copy.Cast.CREW}", style = MaterialTheme.typography.headlineSmall, color = AppColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(16.dp))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(116.dp),

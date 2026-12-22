@@ -31,10 +31,11 @@ KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
 
-# Day to day: compile and run the unit tests, nothing else (no R8, no lint, no release APK).
+# Day to day: compile and run the unit tests, nothing else (no R8, no lint, no release APK). The screen
+# tests only when ui/ or res/ changed (-PscreenTests, app/build.gradle.kts).
 [platform.android-tv-check]
 needs = ["android-tv"]
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle testDebugUnitTest"
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle -PscreenTests=changed testDebugUnitTest"
 outputs = []
 
 [platform.android-tv-check.env]

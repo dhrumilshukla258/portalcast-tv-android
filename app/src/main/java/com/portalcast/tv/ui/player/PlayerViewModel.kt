@@ -916,8 +916,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun messageFor(t: Throwable, httpCode: Int? = null): String = when {
-        t is ApiError.RateLimited || httpCode == 429 -> "Server is rate limiting, retrying…"
-        httpCode == 401 || httpCode == 403 -> "Stream authorization expired (HTTP $httpCode)"
+        t is ApiError.RateLimited || httpCode == 429 -> Copy.Player.RATE_LIMITED
+        httpCode == 401 || httpCode == 403 -> Copy.Player.authExpired(httpCode)
         // The server answers 404 "Failed to fetch stream" / 500 "Failed to generate URL" when the
         // provider no longer serves this title or channel: say so in plain words.
         httpCode == 404 -> if (session is PlaybackSession.Live) Copy.Player.CHANNEL_UNAVAILABLE else Copy.Player.TITLE_UNAVAILABLE

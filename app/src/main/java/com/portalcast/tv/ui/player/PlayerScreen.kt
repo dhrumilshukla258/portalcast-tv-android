@@ -2,6 +2,7 @@
 
 package com.portalcast.tv.ui.player
 
+import com.portalcast.tv.ui.Copy
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -317,7 +318,7 @@ fun PlayerScreen(
                 // With the overlay up, "next episode" is a button in the control row.
                 if (state.showNextEpisode && !state.overlayVisible) {
                     NextEpisodeButton(
-                        title = state.nextEpisodeTitle ?: "Next episode",
+                        title = state.nextEpisodeTitle ?: Copy.Player.NEXT_EPISODE,
                         loading = state.nextEpisodeLoading,
                         focusRequester = nextFocus,
                         onClick = vm::playNextEpisode,
@@ -384,7 +385,7 @@ private fun BoxScope.StatusPills(state: PlayerUiState) {
         )
     }
     if (state.rateLimited) {
-        Pill("Server is rate limiting, retrying…", Modifier.align(Alignment.TopEnd).padding(32.dp), color = AppColors.Error)
+        Pill(Copy.Player.RATE_LIMITED, Modifier.align(Alignment.TopEnd).padding(32.dp), color = AppColors.Error)
     }
     if (state.status == PlayerStatus.Paused && !state.isLive) {
         Pill("Paused", Modifier.align(Alignment.TopStart).padding(32.dp))
@@ -570,7 +571,7 @@ private fun BoxScope.NextEpisodeButton(
             when {
                 loading -> "Loading…"
                 focused -> "Play next: $title"
-                else -> "▼  Next episode: $title"
+                else -> "▼  ${Copy.Player.NEXT_EPISODE}: $title"
             },
         )
     }

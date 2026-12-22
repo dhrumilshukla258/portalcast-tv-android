@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.live
 
+import com.portalcast.tv.ui.Copy
 import kotlinx.coroutines.flow.SharedFlow
 import com.portalcast.tv.data.repo.DefaultLiveRepository
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +158,7 @@ class LiveViewModel(
                 // Not under a later star, which this answer does not have yet.
                 onSuccess = { list -> if (mine == favoriteTurn) _state.update { it.copy(favorites = list.toSet()).withVisible() } },
                 onFailure = { e ->
-                    _state.update { it.copy(favorites = it.favorites.with(!on), notice = "Couldn't update favourites: ${e.panelMessage()}").withVisible() }
+                    _state.update { it.copy(favorites = it.favorites.with(!on), notice = Copy.Favourites.notSaved(e.panelMessage())).withVisible() }
                 },
             )
         }

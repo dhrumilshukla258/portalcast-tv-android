@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.series
 
+import com.portalcast.tv.ui.Copy
 import kotlinx.coroutines.flow.SharedFlow
 import com.portalcast.tv.data.repo.DefaultSeriesRepository
 import com.portalcast.tv.data.repo.DiscoverRepository
@@ -57,6 +58,8 @@ class SeriesDetailViewModel(
         /** Progress was read, or could not be, or takes longer than [PROGRESS_WAIT_MS]: focus need not wait for it. */
         val progressKnown: Boolean = false,
         val continueRow: ProgressRecord? = null,
+        /** Why there is nothing to go on with after a finished episode. */
+        val nextNotice: String? = null,
         /** The loaded episode [continueRow] points at, when its season is the selected one. */
         val continueEpisode: MediaItem? = null,
         val starting: Boolean = false,
@@ -250,7 +253,7 @@ class SeriesDetailViewModel(
             val series = if (s.series.displayTitle.isBlank()) {
                 s.series.copy(title = row?.parsedMeta?.title, screenshotUri = s.series.screenshotUri ?: row?.parsedMeta?.screenshot_uri?.takeIf { it.isNotBlank() })
             } else s.series
-            s.copy(series = series, fractions = SeriesProgress.episodeFractions(rows), continueRow = row).withContinueEpisode()
+            s.copy(series = series, fractions = SeriesProgress.episodeFractions(rows), continueRow = row, nextNotice = null).withContinueEpisode()
         }
         lookUpNext()
     }
@@ -267,6 +270,13 @@ class SeriesDetailViewModel(
         viewModelScope.launch {
             val next = reporter.lookUpNext(seriesId, loaded)
             lookingUp = false
+            _state.update {
+                it.copy(nextNotice = when (next) {
+                    is NextLookup.Next -> null
+                    NextLookup.Finished -> Copy.Continue.ALL_WATCHED
+                    NextLookup.Unknown -> Copy.Continue.NEXT_NOT_FOUND
+                })
+            }
             if (next is NextLookup.Unknown) return@launch
             endedRow = null
             val found = (next as? NextLookup.Next)?.row ?: return@launch

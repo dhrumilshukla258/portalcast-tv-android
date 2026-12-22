@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.auth
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +48,7 @@ fun ServerUrlScreen(onConnected: () -> Unit) {
 
     AuthFrame(
         title = "Connect to your server",
-        subtitle = "Enter the address of your Portalcast server. The port is needed unless it runs behind https.",
+        subtitle = Copy.SignIn.SERVER_ADDRESS,
     ) {
         TvTextField(
             value = state.input,

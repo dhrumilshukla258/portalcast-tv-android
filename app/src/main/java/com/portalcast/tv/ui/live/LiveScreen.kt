@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.live
 
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.ui.components.rememberedIn
 import com.portalcast.tv.ui.components.rememberFocusMemory
 import com.portalcast.tv.ui.components.focusMemory
@@ -216,7 +217,7 @@ fun LiveScreen(onPlay: () -> Unit, modifier: Modifier = Modifier, restoreFocus: 
 }
 
 private fun emptyMessage(groupId: String): String = when (groupId) {
-    ChannelGroup.FAVORITES_ID -> "No favourites yet. Long-press Center (or press Menu) on a channel to add it."
+    ChannelGroup.FAVORITES_ID -> Copy.Favourites.EMPTY
     ChannelGroup.RECENT_ID -> "Channels you watch will show up here."
     else -> "No channels in this group."
 }

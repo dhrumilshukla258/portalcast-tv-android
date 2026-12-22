@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.auth
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,7 +44,7 @@ fun PasswordLoginScreen(onUsePairing: () -> Unit) {
 
     AuthFrame(
         title = "Sign in with email",
-        subtitle = "Use the account you created on the Portalcast web app.",
+        subtitle = Copy.SignIn.WEB_ACCOUNT,
     ) {
         TvTextField(
             value = state.email,

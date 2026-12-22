@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.live
 
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.data.model.Channel
 import com.portalcast.tv.data.model.ChannelGroup
 
@@ -11,7 +12,7 @@ object LiveFilter {
     /** Recent, Favourites, All, then the server's groups (any server copies of those ids dropped). */
     fun withSyntheticGroups(server: List<ChannelGroup>): List<ChannelGroup> = listOf(
         ChannelGroup.synthetic(ChannelGroup.RECENT_ID, "Recent"),
-        ChannelGroup.synthetic(ChannelGroup.FAVORITES_ID, "Favourites"),
+        ChannelGroup.synthetic(ChannelGroup.FAVORITES_ID, Copy.Favourites.TITLE),
         ChannelGroup.synthetic(ChannelGroup.ALL_ID, "All"),
     ) + server.filterNot { it.id in syntheticIds || it.isPortalAllGroup }
 

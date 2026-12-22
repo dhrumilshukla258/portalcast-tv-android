@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.series
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.ui.platform.LocalDensity
 import com.portalcast.tv.ui.discover.PadRectHorizontally
 import androidx.compose.ui.graphics.graphicsLayer
@@ -283,6 +284,7 @@ fun SeriesDetailScreen(
                         modifier = Modifier.initialFocusIf("resume"),
                     )
                 }
+                state.nextNotice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted, modifier = Modifier.padding(top = 14.dp)) }
                 state.playError?.let { ErrorText(it, textAlign = TextAlign.Start, modifier = Modifier.padding(top = 8.dp)) }
 
                 // Cast and crew and My List: the column has no room for a row of people, so a
@@ -292,7 +294,7 @@ fun SeriesDetailScreen(
                 // Shown whole with room under it: the focus ring was cut at the bottom of the column.
                 Row(Modifier.showWholeWhenFocused().padding(top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (peopleDetails != null && peopleDetails.peopleEntries().any { it.person.id != null }) {
-                        TvButton(text = "Cast & crew", onClick = { showPeople = true })
+                        TvButton(text = Copy.Cast.CREW, onClick = { showPeople = true })
                     }
                     MyListButton(extras)
                     if (extrasState.similar.isNotEmpty()) {

@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.settings
 
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.ui.components.TvTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -199,7 +200,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(28.dp))
 
             TvButton(
-                text = "Sign out",
+                text = Copy.SignIn.SIGN_OUT,
                 onClick = vm::signOut,
                 style = TvButtonStyle.Primary,
                 modifier = Modifier.fillMaxWidth(),
