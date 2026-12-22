@@ -120,6 +120,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var hideOverlayJob: Job? = null
     private var channelSwitchJob: Job? = null
     private var pendingIndex = -1
+    /** Where [session] was asked to start; null: where the account left it. */
+    private var startMs: Long? = null
     private var reResolved = false
     private var completed = false
     private var exitFlushed = false
@@ -582,7 +584,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun beginSession(newSession: PlaybackSession, resumeFromMs: Long?, forceRefresh: Boolean) {
+        // With the last title still in the player, its position and length would count for this one.
+        player.stop()
+        player.clearMediaItems()
         session = newSession
+        startMs = resumeFromMs
         completed = false
         reResolved = false
         exitFlushed = false
@@ -595,7 +601,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         load(newSession, resumeFromMs, forceRefresh)
     }
 
-    private fun load(target: PlaybackSession, resumeFromMs: Long?, forceRefresh: Boolean) {
+    /** [plays]: false for a stream that failed while the viewer had it paused; opened again, it waits for them. */
+    private fun load(target: PlaybackSession, resumeFromMs: Long?, forceRefresh: Boolean, plays: Boolean = true) {
         loadJob?.cancel()
         _state.update { it.copy(videoStats = null) }
         resetSubtitlesFor(target)
@@ -611,7 +618,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     // Live TV off screen waits for onAppShown to start downloading.
                     if (!(hidden && target.isLive)) player.prepare()
                     // Not while the app is off screen (the stream resolved after Home was pressed).
-                    player.playWhenReady = !hidden
+                    player.playWhenReady = plays && !hidden
                     _state.update { it.copy(status = PlayerStatus.Loading, error = null) }
                 },
                 onFailure = { t -> fail(messageFor(t)) },
@@ -744,7 +751,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun switchToChannel(channel: Channel, playlist: List<Channel>) {
         val next = PlaybackSession.Live(channel, playlist)
         PlaybackHolder.start(next)
-        player.stop()
         beginSession(next, resumeFromMs = null, forceRefresh = false)
     }
 
@@ -781,7 +787,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     val fileId = file.id.ifBlank { next.id }
                     val nextSession = s.copy(episode = next, fileId = fileId)
                     PlaybackHolder.start(nextSession)
-                    player.stop()
                     beginSession(nextSession, resumeFromMs = null, forceRefresh = false)
                 },
                 onFailure = { t ->
@@ -795,7 +800,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Error panel "Retry": re-resolve with a fresh token and continue from the last position. */
     fun retry() {
         val s = session ?: return
-        val pos = player.currentPosition.takeIf { it > 0 && !s.isLive }
+        val pos = if (s.isLive) null else player.currentPosition.takeIf { it > 0 } ?: startMs
         reResolved = false
         _state.update { it.copy(error = null, status = PlayerStatus.Loading, rateLimited = false) }
         load(s, pos, forceRefresh = true)
@@ -803,10 +808,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- another player (playback/ExternalPlayer.kt) ----------------------------------
 
-    /** The stream and where to resume, for another app; null when the stream cannot be resolved. */
+    /**
+     * The stream and where to resume, for another app; null when the stream cannot be resolved. Always a
+     * new link: the other app cannot ask for one when the server refuses it.
+     */
     suspend fun prepareExternal(target: PlaybackSession, resumeFromMs: Long?): Pair<com.portalcast.tv.playback.ResolvedStream, Long?>? {
         val resume = resumeFromMs ?: if (target.isLive) null else reporter.resumePositionMs(target)
-        return resolver.resolve(target, false).getOrNull()?.let { it to resume }
+        val fresh = (target as? PlaybackSession.Live)?.let { live -> liveChannelRefresher?.invoke(live.channel)?.let { live.copy(channel = it) } }
+        return resolver.resolve(fresh ?: target, forceRefresh = true).getOrNull()?.let { it to resume }
     }
 
     /** Back from the other app: where it says the viewer stopped is saved, as the built-in player would. */
@@ -886,7 +895,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val code = PlayerFactory.httpStatusOf(error)
         if ((code == 401 || code == 403) && !reResolved) {
             reResolved = true
-            val pos = player.currentPosition.takeIf { it > 0 }
+            val pos = player.currentPosition.takeIf { it > 0 } ?: startMs
+            val plays = player.playWhenReady || hidden
             _state.update { it.copy(reauthorizing = true, status = PlayerStatus.Loading) }
             when (s) {
                 is PlaybackSession.Live -> {
@@ -894,16 +904,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     if (refresher == null) { fail("Channel authorization expired (HTTP $code). Reopen the channel."); return }
                     viewModelScope.launch {
                         val fresh = runCatching { refresher(s.channel) }.getOrNull()
+                        // Another channel was picked meanwhile: that one plays.
+                        if (session != s) return@launch
                         if (fresh?.cmd.isNullOrBlank()) { fail("Channel authorization expired (HTTP $code). Reopen the channel."); return@launch }
                         val playlist = s.playlist.map { if (it.id == fresh!!.id) fresh else it }
                         val next = PlaybackSession.Live(fresh!!, playlist)
                         session = next
                         PlaybackHolder.start(next)
                         _state.update { it.copy(session = next) }
-                        load(next, null, forceRefresh = true)
+                        load(next, null, forceRefresh = true, plays = plays)
                     }
                 }
-                else -> load(s, pos, forceRefresh = true)
+                else -> load(s, pos, forceRefresh = true, plays = plays)
             }
             return
         }

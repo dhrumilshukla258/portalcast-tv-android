@@ -72,6 +72,8 @@ interface LiveRepository {
     suspend fun groups(forceRefresh: Boolean = false): Result<List<ChannelGroup>>
     /** Whole channel list, cached per session. Force-refresh on a stream 401/403. */
     suspend fun channels(forceRefresh: Boolean = false): Result<List<Channel>>
+    /** [channel] as the newest list has it: its link may be another one since a screen read it. Asks for nothing. */
+    fun newest(channel: Channel): Channel = channel
     /** The Sports tab's games (server Phase 6.7). Default: unsupported (older servers). */
     suspend fun sports(days: Int = 30, fresh: Boolean = false): Result<com.portalcast.tv.data.model.SportsResponse> =
         Result.failure(UnsupportedOperationException("sports"))

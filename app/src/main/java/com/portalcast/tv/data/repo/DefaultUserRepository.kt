@@ -24,7 +24,8 @@ class DefaultUserRepository(
     clock: () -> Long = System::currentTimeMillis,
 ) : UserRepository {
 
-    private val providerKeyCache = SessionCache<String>(session, clock = clock)
+    // Not for good: the admin can switch the provider while the app is open.
+    private val providerKeyCache = SessionCache<String>(session, ttlMs = KeyedSessionCache.DEFAULT_TTL_MS, clock = clock)
     private val preferencesCache = SessionCache<Preferences>(session, clock = clock)
     private val progressCache = SessionCache<List<ProgressRecord>>(session, ttlMs = PROGRESS_TTL_MS, clock = clock)
 

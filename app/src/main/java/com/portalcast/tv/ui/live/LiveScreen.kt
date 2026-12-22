@@ -85,6 +85,7 @@ fun LiveScreen(onPlay: () -> Unit, modifier: Modifier = Modifier, restoreFocus: 
     val epgLoadedAt = remember { longArrayOf(System.currentTimeMillis()) }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.refresh()
             while (true) {
                 val wait = EPG_REFRESH_MS - (System.currentTimeMillis() - epgLoadedAt[0])
                 if (wait > 0) delay(wait)

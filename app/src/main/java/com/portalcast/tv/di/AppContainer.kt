@@ -151,6 +151,7 @@ class AppContainer(app: Application) {
     /** movie-link resolution + per-session URL cache; live plays `channel.cmd`. */
     val streamResolver: StreamResolver = DefaultStreamResolver(api, sessionStore).also { r ->
         r.directLive = { localPrefs.directLiveStreams.first() }
+        r.newestChannel = liveRepository::newest
     }
 
     /** Contract 6.2 progress rows: 30 s cadence, two rows per episode, never for live. */

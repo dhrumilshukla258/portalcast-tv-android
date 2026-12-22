@@ -84,6 +84,20 @@ class RefreshFlowTest {
     }
 
     @Test
+    fun `a server that cannot renew the token now signs nobody out, and is asked once for all`() = runBlocking {
+        val stack = TestStack(server, accessToken = fakeJwt(System.currentTimeMillis() / 1000 + 60))
+        // Both arrive while the one attempt runs.
+        stack.routes.get("/api/user/profile") { unauthorized() }
+        stack.routes.get("/api/user/progress") { json("[]") }
+        stack.routes.on("POST", "/api/auth/refresh") { Thread.sleep(500); json("{}", 503) }
+        (1..4).map { async(Dispatchers.IO) { apiCall { stack.api.progress() } } }.awaitAll()
+        assertEquals(1, stack.routes.count("POST", "/api/auth/refresh"))
+
+        assertTrue(stack.auth.refreshProfile().exceptionOrNull() is ApiError.Unauthorized)
+        assertNotNull("still signed in", stack.session.session.value)
+    }
+
+    @Test
     fun `a 401 after a successful refresh gives up instead of looping`() = runBlocking {
         val stack = TestStack(server)
         stack.routes.profileAccepting("never")

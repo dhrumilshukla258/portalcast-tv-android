@@ -90,11 +90,16 @@ class DefaultAuthRepository(
         return Result.success(Unit)
     }
 
-    /** 401 here means the refresh already failed (or never ran): the session is gone, go pair. */
+    /**
+     * 401 with a token just renewed: the session is over, go pair. With the old token still there, the
+     * server could not renew it now (starting, or too many requests), which ends nothing; a refused
+     * refresh token has ended the session by itself (TokenRefresher).
+     */
     override suspend fun refreshProfile(): Result<UserDto> {
+        val before = sessionStore.session.value?.accessToken
         val result = apiCall(ApiPaths.PROFILE) { api.profile().toUser() }
         result.onSuccess { sessionStore.updateUser(it) }
-        if (result.exceptionOrNull() is ApiError.Unauthorized) sessionStore.clearSession()
+        if (result.exceptionOrNull() is ApiError.Unauthorized && sessionStore.session.value?.accessToken != before) sessionStore.clearSession()
         return result
     }
 

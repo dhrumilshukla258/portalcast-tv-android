@@ -66,8 +66,17 @@ class LiveViewModel(
         }
     }
 
+    /**
+     * The screen shows again: what changed meanwhile is taken over (the links after a refused one, groups that
+     * could not be read), and a list older than ten minutes is checked with the server.
+     */
+    fun refresh() {
+        if (!_state.value.loading) load()
+    }
+
+    /** What cannot be read leaves what is shown. */
     fun load(forceRefresh: Boolean = false) {
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = it.channels.isEmpty(), error = null) }
         // The guide alongside the channels, not after them (usually ready from the start-up
         // prefetch, AppNavHost): the list draws with its now/next at once.
         if (!forceRefresh) refreshEpg(false)
@@ -83,7 +92,7 @@ class LiveViewModel(
             }
             // Sort + dedupe once (10k+ channels on real portals), off the main thread; filters keep this order.
             val channels = withContext(Dispatchers.Default) { LiveFilter.prepare(unsorted) }
-            val groups = LiveFilter.withSyntheticGroups(groupsResult.getOrNull().orEmpty())
+            val groups = groupsResult.getOrNull()?.let { LiveFilter.withSyntheticGroups(it) } ?: _state.value.groups
             val prefs = users.preferences().getOrNull()
             val providerKey = users.providerKey().getOrNull() ?: DefaultUserRepository.FALLBACK_PROVIDER_KEY
             val current = _state.value
@@ -102,8 +111,8 @@ class LiveViewModel(
                     groups = groups,
                     channels = channels,
                     selectedGroupId = selected,
-                    favorites = prefs?.favorites.orEmpty().toSet(),
-                    recents = prefs?.recentChannels.orEmpty(),
+                    favorites = if (prefs == null) it.favorites else prefs.favorites.orEmpty().toSet(),
+                    recents = if (prefs == null) it.recents else prefs.recentChannels.orEmpty(),
                 ).withVisible()
             }
             refreshEpg(forceRefresh)
@@ -114,7 +123,7 @@ class LiveViewModel(
     fun refreshEpg(forceRefresh: Boolean) {
         viewModelScope.launch {
             live.epg(forceRefresh).onSuccess { epg ->
-                if (epg != null) {
+                if (epg != null && epg !== _state.value.epg) {
                     val index = withContext(Dispatchers.Default) { LiveEpg.index(epg) }
                     _state.update { it.copy(epg = epg, epgIndex = index) }
                 }

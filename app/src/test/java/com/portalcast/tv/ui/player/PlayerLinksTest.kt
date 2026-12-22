@@ -1,0 +1,168 @@
+package com.portalcast.tv.ui.player
+
+import android.os.Looper
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import com.portalcast.tv.PortalcastApp
+import com.portalcast.tv.data.Routes
+import com.portalcast.tv.data.fakeJwt
+import com.portalcast.tv.data.json
+import com.portalcast.tv.data.model.Channel
+import com.portalcast.tv.data.model.MediaItem
+import com.portalcast.tv.data.model.UserDto
+import com.portalcast.tv.data.query
+import com.portalcast.tv.data.unauthorized
+import com.portalcast.tv.playback.PlaybackSession
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** The player and links the server no longer takes: the real player and app container against a MockWebServer. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
+class PlayerLinksTest {
+    private lateinit var server: MockWebServer
+    private lateinit var routes: Routes
+    private lateinit var app: PortalcastApp
+    private lateinit var vm: PlayerViewModel
+    private val store = ViewModelStore()
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        routes = Routes().also { server.dispatcher = it }
+        server.start()
+        app = RuntimeEnvironment.getApplication() as PortalcastApp
+        waitFor("the stored session is read") { app.container.sessionStore.isLoaded.value }
+        runBlocking {
+            app.container.sessionStore.setServerUrl(server.url("/").toString().trimEnd('/'))
+            app.container.sessionStore.saveSession(fakeJwt(System.currentTimeMillis() / 1000 + 86_400), "refresh-1", UserDto(id = 1, email = "tv@example.com"))
+        }
+        routes.get("/api/user/progress") { json("[]") }
+        // A playlist and a film that never come: the player keeps waiting at its place.
+        routes.get("/live.m3u8") { r -> if (r.query("t").orEmpty().startsWith("old")) unauthorized() else silence() }
+        routes.get("/api/proxy") { silence() }
+        vm = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[PlayerViewModel::class.java]
+    }
+
+    @After
+    fun tearDown() {
+        store.clear()
+        server.shutdown()
+    }
+
+    private fun silence(): MockResponse = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+
+    /** The app's and the player's clocks stand still unless they are moved. */
+    private fun waitFor(what: String, isDone: () -> Boolean) {
+        repeat(1_000) {
+            if (isDone()) return
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+            Thread.sleep(5)
+        }
+        throw AssertionError("never happened: $what; ${vm.state.value.status}, ${vm.state.value.error}")
+    }
+
+    private fun tuned(token: String) = routes.requests("GET", "/live.m3u8").any { it.query("t") == token }
+
+    private val channels = listOf(Channel(id = "1", name = "One", cmd = "/live.m3u8?t=old1"), Channel(id = "2", name = "Two", cmd = "/live.m3u8?t=other2"))
+    private val episodes = listOf(MediaItem(id = "e1", name = "First"), MediaItem(id = "e2", name = "Second"))
+    private val episode = PlaybackSession.Episode(MediaItem(id = "s1", name = "The Show"), "sea1", episodes[0], "f1", episodes, null, 1)
+
+    @Test
+    fun `server restarted, channel pressed, new link plays`() {
+        vm.liveChannelRefresher = { it.copy(cmd = "/live.m3u8?t=new1") }
+        vm.start(PlaybackSession.Live(channels[0], channels), null)
+        waitFor("the new link is played") { tuned("new1") }
+        assertEquals("/live.m3u8?t=new1", (vm.state.value.session as PlaybackSession.Live).playlist[0].cmd)
+        assertEquals(null, vm.state.value.error)
+    }
+
+    @Test
+    fun `a channel picked while the last one's new link is on its way stays`() {
+        val answer = CompletableDeferred<Channel?>()
+        var isAsked = false
+        vm.liveChannelRefresher = { isAsked = true; answer.await() }
+        vm.start(PlaybackSession.Live(channels[0], channels), null)
+        waitFor("a new link is asked for") { isAsked }
+        vm.channelStep(1)
+        waitFor("the second channel is played") { tuned("other2") }
+        answer.complete(channels[0].copy(cmd = "/live.m3u8?t=new1"))
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals("2", (vm.state.value.session as PlaybackSession.Live).channel.id)
+        assertTrue(!tuned("new1"))
+    }
+
+    @Test
+    fun `a paused stream that gets a new link stays paused`() {
+        val pressed = CountDownLatch(1)
+        routes.get("/live.m3u8") { r -> if (r.query("t") == "old1") { pressed.await(10, TimeUnit.SECONDS); unauthorized() } else silence() }
+        vm.liveChannelRefresher = { it.copy(cmd = "/live.m3u8?t=new1") }
+        vm.start(PlaybackSession.Live(channels[0], channels), null)
+        waitFor("it loads") { tuned("old1") && vm.player.playWhenReady }
+        vm.pause()
+        pressed.countDown()
+        waitFor("the new link is played") { tuned("new1") }
+        assertFalse(vm.player.playWhenReady)
+        vm.togglePlayPause()
+        assertTrue(vm.player.playWhenReady)
+    }
+
+    @Test
+    fun `the next episode has nothing of the last one's place, also when its link comes late`() {
+        routes.get("/api/v2/movie-link") { r -> if (r.query("itemId") == "e1") json("""{"js":{"cmd":"/api/proxy?t=1"}}""") else json("{}", 503) }
+        routes.get("/api/v2/movies") { json("""{"data":[{"id":"f2"}]}""") }
+        vm.start(episode, 1_300_000)
+        waitFor("the first episode is opened") { routes.count("GET", "/api/proxy") > 0 }
+        assertEquals(1_300_000L, vm.player.currentPosition)
+
+        vm.playNextEpisode()
+        waitFor("the next one has no link yet") { vm.state.value.error != null }
+        assertEquals("e2", (vm.state.value.session as PlaybackSession.Episode).episode.id)
+        assertEquals(0L, vm.player.currentPosition)
+        routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=2"}}""") }
+        vm.retry()
+        waitFor("Retry opens it") { routes.requests("GET", "/api/proxy").any { it.query("t") == "2" } }
+        assertEquals("from its beginning", 0L, vm.player.currentPosition)
+    }
+
+    @Test
+    fun `Retry keeps the start that was asked for`() {
+        routes.get("/api/user/progress") { json("""[{"mediaId":"m1","progress":600,"completed":false,"meta":{}}]""") }
+        routes.get("/api/v2/movie-link") { json("{}", 503) }
+        vm.start(PlaybackSession.Movie(MediaItem(id = "m1", name = "The Film"), "f1", null), 0)
+        waitFor("no link") { vm.state.value.error != null }
+        routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=1"}}""") }
+        vm.retry()
+        waitFor("the film is opened") { routes.count("GET", "/api/proxy") > 0 }
+        assertEquals("from the beginning, not the saved place", 0L, vm.player.currentPosition)
+    }
+
+    @Test
+    fun `another app always gets a new link`() = runBlocking {
+        vm.liveChannelRefresher = { it.copy(cmd = "/live.m3u8?t=new1") }
+        val live = vm.prepareExternal(PlaybackSession.Live(channels[0], channels), null)
+        assertTrue(live!!.first.url.endsWith("/live.m3u8?t=new1"))
+        var links = 0
+        routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=${++links}"}}""") }
+        val film = PlaybackSession.Movie(MediaItem(id = "m1", name = "The Film"), "f1", null)
+        vm.prepareExternal(film, 0)
+        assertTrue(vm.prepareExternal(film, 0)!!.first.url.endsWith("/api/proxy?t=2"))
+    }
+}

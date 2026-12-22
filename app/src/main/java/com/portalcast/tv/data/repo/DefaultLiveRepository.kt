@@ -30,8 +30,8 @@ class DefaultLiveRepository(
     // Each in its own slot: both were stored as (NS, "") and overwrote each other, and channels
     // read back as groups (a group shows its "name") filled the Live TV column with channel names
     // ("21 Jump Street FHD") after a restart (owner, 2026-10-24).
-    private val groupsCache = SessionCache(session, clock = clock, stored = disk?.let { Stored(it, GROUPS_NS, "groups", ListSerializer(ChannelGroup.serializer())) })
-    private val channelsCache = SessionCache(session, clock = clock, stored = disk?.let { Stored(it, CHANNELS_NS, "channels", ListSerializer(Channel.serializer())) })
+    private val groupsCache = SessionCache(session, checkAfterMs = KeyedSessionCache.DEFAULT_TTL_MS, clock = clock, stored = disk?.let { Stored(it, GROUPS_NS, "groups", ListSerializer(ChannelGroup.serializer())) })
+    private val channelsCache = SessionCache(session, checkAfterMs = KeyedSessionCache.DEFAULT_TTL_MS, clock = clock, stored = disk?.let { Stored(it, CHANNELS_NS, "channels", ListSerializer(Channel.serializer())) })
     private val epgCache = SessionCache<EpgData>(session, ttlMs = EPG_TTL_MS, clock = clock)
     // The last Sports schedule, in memory and in storage: Sports draws it at once, then refreshes.
     private val sportsStored = disk?.let { Stored(it, SPORTS_NS, "sports", com.portalcast.tv.data.model.SportsResponse.serializer()) }
@@ -52,6 +52,9 @@ class DefaultLiveRepository(
     override suspend fun channels(forceRefresh: Boolean): Result<List<Channel>> = channelsCache.get(forceRefresh) {
         apiCall(ApiPaths.CHANNELS) { api.channels() }
     }
+
+    override fun newest(channel: Channel): Channel =
+        channelsCache.peek()?.firstOrNull { it.id == channel.id && !it.cmd.isNullOrBlank() } ?: channel
 
     /** A cold server (`[]`) yields `null` and is not cached, so the next call asks again. */
     override suspend fun epg(forceRefresh: Boolean): Result<EpgData?> {

@@ -1,5 +1,6 @@
 package com.portalcast.tv.playback
 
+import com.portalcast.tv.data.model.Channel
 import com.portalcast.tv.data.net.ApiError
 import com.portalcast.tv.data.net.ApiService
 import com.portalcast.tv.data.net.apiCall
@@ -11,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * [StreamResolver] over `/api/v2/movie-link` (contract §3.4, §5).
  *
- * - Live: `channel.cmd` as-is (already absolute and tokenized); HLS.
+ * - Live: the channel's `cmd` as-is (already absolute and tokenized), from the newest list; HLS.
  * - Movie / Episode: `movie-link?id=<fileId>&series=<season no>&title=<label>&category=<label category>`,
  *   `js.cmd` (fallback top-level `cmd`) prefixed with the server origin;
  *   HLS when the cmd carries `m3u8`.
@@ -60,8 +61,14 @@ class DefaultStreamResolver(
      */
     var directLive: suspend () -> Boolean = { false }
 
+    /**
+     * The channel as the newest list has it (LiveRepository.newest). Links die when the server restarts:
+     * once one was refused and the list asked for anew, every screen's older copy of a channel plays too.
+     */
+    var newestChannel: (Channel) -> Channel = { it }
+
     private suspend fun resolveLive(session: PlaybackSession.Live): Result<ResolvedStream> {
-        val cmd = session.channel.cmd?.trim()?.takeIf { it.isNotEmpty() }
+        val cmd = newestChannel(session.channel).cmd?.trim()?.takeIf { it.isNotEmpty() }
             ?: return Result.failure(ApiError.Malformed("Channel has no stream URL"))
         val absolute = ImageUrl.absolute(serverUrl(), cmd) ?: return Result.failure(ApiError.NoServer())
         val url = if (directLive()) asksDirect(absolute) else absolute

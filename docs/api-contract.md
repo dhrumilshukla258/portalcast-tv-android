@@ -303,7 +303,8 @@ URLs come through absolute and load directly. Never use `stream_icon` or
 - Errors: `/live.m3u8` 401 (bad/expired token), 404 `Stream Not Found`,
   `Upstream Error <n>`; `/player/` **403 plain text** on bad token, 404 when
   the player fell behind the live edge, 502 upstream.
-- Recovery: on 401/403 refetch `/api/v2/channels` (new tokens) and restart.
+- Recovery: on 401/403 refetch `/api/v2/channels` (new tokens) and restart. Every other channel
+  then plays from that list too, whichever screen it is picked on (`LiveRepository.newest`).
   On 404/502 retry with backoff (1 s, 2 s, 4 s, cap 5 s, max 10).
 - Alternative `proxy=0` (direct 302 to the CDN) saves server bandwidth but
   needs `allowCrossProtocolRedirects` and loses admin tracking. The default is `proxy=1`;
@@ -324,7 +325,8 @@ URLs come through absolute and load directly. Never use `stream_icon` or
 ### 5.3 Stream tokens
 
 In memory on the server, **6 h idle TTL (sliding)**, lost on restart. Any
-stream 401/403 means "re-resolve", never "re-login".
+stream 401/403 means "re-resolve", never "re-login". A link handed to another app is always a
+new one, as that app cannot re-resolve.
 
 ### 5.4 Rate limits (per client IP, fixed 60 s window)
 

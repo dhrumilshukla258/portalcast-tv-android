@@ -2,6 +2,7 @@ package com.portalcast.tv.data.net
 
 import com.portalcast.tv.data.model.RefreshRequest
 import com.portalcast.tv.data.model.RefreshResponse
+import com.portalcast.tv.data.store.Session
 import com.portalcast.tv.data.store.SessionSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -26,22 +27,31 @@ class TokenRefresher(
     private val bareClient: OkHttpClient,
 ) {
     private val lock = Any()
+    /** Counts the attempts that are over: who waited for one that failed does not make another. */
+    @Volatile private var attempts = 0
 
     /**
      * @param staleAccessToken the token the caller tried with; if the stored token already
      *   differs, another thread refreshed first and that token is returned without a call.
      * @return a usable access token, or null if refresh was impossible.
      */
-    fun refresh(staleAccessToken: String?): String? = synchronized(lock) {
-        val session = sessionStore.session.value ?: return null
-        if (staleAccessToken != null && session.accessToken != staleAccessToken) return session.accessToken
+    fun refresh(staleAccessToken: String?): String? {
+        val seen = attempts
+        return synchronized(lock) {
+            val session = sessionStore.session.value ?: return null
+            if (staleAccessToken != null && session.accessToken != staleAccessToken) return session.accessToken
+            if (attempts != seen) return null
+            try { request(session) } finally { attempts++ }
+        }
+    }
 
+    private fun request(session: Session): String? {
         val base = sessionStore.serverUrl.value?.let { DynamicBaseUrlInterceptor.normalize(it) } ?: return null
         val url = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + "/api/auth/refresh").build()
         val body = AppJson.encodeToString(RefreshRequest(session.refreshToken)).toRequestBody(JSON)
         val request = Request.Builder().url(url).post(body).header("User-Agent", UserAgent.value).build()
 
-        try {
+        return try {
             bareClient.newCall(request).execute().use { resp ->
                 if (resp.code == 401 || resp.code == 400) {
                     runBlocking { sessionStore.clearSession() }

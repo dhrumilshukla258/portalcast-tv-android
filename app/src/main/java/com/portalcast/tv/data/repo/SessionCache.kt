@@ -16,6 +16,8 @@ import kotlinx.coroutines.sync.withLock
 internal class SessionCache<T : Any>(
     private val session: SessionSource?,
     private val ttlMs: Long = Long.MAX_VALUE,
+    /** With [stored]: a value older than this is still given at once, then checked with the server like a stored one. */
+    private val checkAfterMs: Long = Long.MAX_VALUE,
     private val clock: () -> Long = System::currentTimeMillis,
     /** Also kept in storage (DiskCache): after a restart shown at once, then checked with the server. */
     private val stored: Stored<T>? = null,
@@ -49,7 +51,10 @@ internal class SessionCache<T : Any>(
     }
 
     suspend fun get(forceRefresh: Boolean = false, load: suspend () -> Result<T>): Result<T> {
-        if (!forceRefresh) peek()?.let { return Result.success(it) }
+        if (!forceRefresh) peek()?.let {
+            if (clock() - synchronized(lock) { storedAt } >= checkAfterMs) revalidate(load)
+            return Result.success(it)
+        }
         if (!forceRefresh && stored != null) {
             stored.disk.read(stored.namespace, stored.key(""), stored.serializer)?.let { v ->
                 put(v)

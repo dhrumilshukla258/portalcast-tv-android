@@ -107,7 +107,10 @@ class MyListViewModel(private val discover: DiscoverRepository, private val live
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             if (section == MyListSection.CHANNELS) {
-                val favs = live.favorites().getOrNull().orEmpty().toSet()
+                val favs = live.favorites().getOrElse { e ->
+                    _state.update { it.copy(loading = false, error = e.takeIf { _ -> it.channels == null }) }
+                    return@launch
+                }.toSet()
                 live.channels().fold(
                     { all -> _state.update { it.copy(loading = false, channels = all.filter { c -> c.id in favs }) } },
                     { e -> _state.update { it.copy(loading = false, error = e.takeIf { _ -> it.channels == null }) } },

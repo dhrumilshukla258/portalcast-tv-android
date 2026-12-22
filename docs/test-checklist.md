@@ -21,6 +21,7 @@ text entry, `input tap` the field then `input text`.
 - [ ] Simulate token expiry (edit `exp` is not possible; instead change the server's JWT secret and restart it): app returns to pairing, not a crash loop.
 - [ ] Player: a live channel plays; a progressive movie plays and seeks; an HLS movie plays.
 - [ ] Player: restart the server mid-stream → playback recovers by re-resolving (watch logcat for a single re-resolve, no tight loop).
+- [ ] Player: restart the server, then pick channels in Live TV, Search and Sports → each plays; the list is asked for once.
 - [ ] Progress: watch a movie > 30 s, back out, Continue Watching on the **webui** shows it at the right position.
 
 ## Browse
