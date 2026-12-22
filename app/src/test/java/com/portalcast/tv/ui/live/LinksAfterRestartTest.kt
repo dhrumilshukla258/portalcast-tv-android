@@ -1,5 +1,7 @@
 package com.portalcast.tv.ui.live
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.portalcast.tv.data.TestStack
 import com.portalcast.tv.data.json
 import com.portalcast.tv.data.model.Channel
@@ -14,6 +16,9 @@ import com.portalcast.tv.ui.mylist.MyListViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -54,8 +59,14 @@ class LinksAfterRestartTest {
         stack.routes.get("/api/v2/epg/window") { json("[]") }
     }
 
+    /** What a test started. */
+    private val running = mutableListOf<Job>()
+    private fun <T : ViewModel> T.untilTheEnd(): T = also { running += it.viewModelScope.coroutineContext.job }
+
+    /** All of it is over before the main thread goes: a guide still being read would come back to none. */
     @After
     fun tearDown() {
+        runBlocking { running.forEach { it.cancelAndJoin() } }
         Dispatchers.resetMain()
         server.shutdown()
     }
@@ -100,7 +111,7 @@ class LinksAfterRestartTest {
 
     @Test
     fun `Live TV takes the new list over when it shows again`() = runBlocking {
-        val vm = LiveViewModel(stack.live, stack.users)
+        val vm = LiveViewModel(stack.live, stack.users).untilTheEnd()
         waitFor("the list") { vm.state.value.channels.size == 2 }
         assertEquals("/live.m3u8?t=a-2", vm.state.value.visible[1].cmd)
         boot = "b"
@@ -113,7 +124,7 @@ class LinksAfterRestartTest {
     @Test
     fun `groups that could not be read come when Live TV shows again, and a failure takes nothing away`() = runBlocking {
         groupsWork = false
-        val vm = LiveViewModel(stack.live, stack.users)
+        val vm = LiveViewModel(stack.live, stack.users).untilTheEnd()
         waitFor("the list") { vm.state.value.channels.size == 2 && vm.state.value.favorites == setOf("2") }
         assertTrue(vm.state.value.groups.none { it.id == "7" })
         groupsWork = true
@@ -134,7 +145,8 @@ class LinksAfterRestartTest {
 
     @Test
     fun `a list older than ten minutes is shown at once and checked with the server`() = runBlocking {
-        val disk = DiskCache(Files.createTempDirectory("pc-restart").toFile(), AppJson, CoroutineScope(Dispatchers.IO), identity = { "1@${stack.origin}" })
+        val scope = CoroutineScope(Job() + Dispatchers.IO).also { running += it.coroutineContext.job }
+        val disk = DiskCache(Files.createTempDirectory("pc-restart").toFile(), AppJson, scope, identity = { "1@${stack.origin}" })
         val live = DefaultLiveRepository(stack.api, stack.users, stack.session, disk) { stack.clock.get() }
         live.channels().getOrThrow()
         boot = "b"
@@ -159,7 +171,7 @@ class LinksAfterRestartTest {
     @Test
     fun `favourites that cannot be read are an error, not an empty list`() {
         accountWorks = false
-        val vm = MyListViewModel(stack.discover, stack.live)
+        val vm = MyListViewModel(stack.discover, stack.live).untilTheEnd()
         vm.select(MyListSection.CHANNELS)
         waitFor("the answer") { !vm.state.value.loading }
         assertNull(vm.state.value.channels)

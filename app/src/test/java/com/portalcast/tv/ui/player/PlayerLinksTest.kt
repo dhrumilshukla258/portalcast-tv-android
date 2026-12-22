@@ -14,6 +14,8 @@ import com.portalcast.tv.data.query
 import com.portalcast.tv.data.unauthorized
 import com.portalcast.tv.playback.PlaybackSession
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -64,7 +66,10 @@ class PlayerLinksTest {
 
     @After
     fun tearDown() {
+        // The player is released, then what the app does beside its screens ends.
         store.clear()
+        shadowOf(Looper.getMainLooper()).idle()
+        runBlocking { app.container.appScope.coroutineContext.job.cancelAndJoin() }
         server.shutdown()
     }
 

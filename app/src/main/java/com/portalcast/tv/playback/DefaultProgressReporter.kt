@@ -12,9 +12,9 @@ import com.portalcast.tv.ui.components.ProgressRows
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
@@ -48,10 +48,10 @@ class DefaultProgressReporter(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ProgressReporter {
 
-    constructor(users: UserRepository, sessionStore: SessionStore, series: SeriesRepository, kept: KeptProgress) : this(
+    constructor(users: UserRepository, sessionStore: SessionStore, series: SeriesRepository, kept: KeptProgress, appScope: CoroutineScope) : this(
         users = users,
         hasSession = { sessionStore.session.value != null },
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        scope = appScope + Dispatchers.IO,
         series = series,
         kept = kept,
         serverNow = ServerClock::now,

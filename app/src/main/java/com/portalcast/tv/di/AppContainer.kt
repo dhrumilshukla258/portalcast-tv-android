@@ -161,7 +161,7 @@ class AppContainer(app: Application) {
         sessionStore.session.value?.user?.id?.let { "$it@${sessionStore.serverUrl.value}" }
     }
     val progressReporter: ProgressReporter =
-        DefaultProgressReporter(userRepository, sessionStore, seriesRepository, unsentProgress).also { r ->
+        DefaultProgressReporter(userRepository, sessionStore, seriesRepository, unsentProgress, appScope).also { r ->
             // Nothing on its way may be kept again after this.
             defaultAuthRepository.onSignOut = { r.outbox.forget(); unsentProgress.clear() }
             defaultUserRepository.beforeRemoval = r.outbox::settle
