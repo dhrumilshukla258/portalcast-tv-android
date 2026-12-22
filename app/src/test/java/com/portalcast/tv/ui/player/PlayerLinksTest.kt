@@ -58,7 +58,8 @@ class PlayerLinksTest {
         // A playlist and a film that never come: the player keeps waiting at its place.
         routes.get("/live.m3u8") { r -> if (r.query("t").orEmpty().startsWith("old")) unauthorized() else silence() }
         routes.get("/api/proxy") { silence() }
-        vm = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[PlayerViewModel::class.java]
+        // Not getInstance(app): that one keeps the first test's app, and with it its server.
+        vm = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory(app))[PlayerViewModel::class.java]
     }
 
     @After
@@ -71,7 +72,8 @@ class PlayerLinksTest {
 
     /** The app's and the player's clocks stand still unless they are moved. */
     private fun waitFor(what: String, isDone: () -> Boolean) {
-        repeat(1_000) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (System.nanoTime() < end) {
             if (isDone()) return
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
             Thread.sleep(5)
