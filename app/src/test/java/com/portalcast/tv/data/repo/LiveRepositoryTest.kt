@@ -9,6 +9,9 @@ import com.portalcast.tv.data.net.AppJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -200,6 +203,16 @@ class LiveRepositoryTest {
         val account = Account().on(stack)
         listOf("3", "4").map { async(Dispatchers.IO) { stack.live.setFavorite(it, on = true).getOrThrow() } }.awaitAll()
         assertEquals(setOf("1", "2", "3", "4"), account.favorites().toSet())
+    }
+
+    @Test
+    fun `a star being saved is saved also when Live TV is left`() = runBlocking {
+        val stack = TestStack(server)
+        val account = Account().on(stack)
+        val screen = launch(Dispatchers.IO) { stack.live.setFavorite("3", on = true) }
+        while (stack.routes.count("GET", "/api/user/profile") == 0) delay(5)
+        screen.cancelAndJoin()
+        assertEquals(listOf("1", "2", "3"), account.favorites())
     }
 
     @Test

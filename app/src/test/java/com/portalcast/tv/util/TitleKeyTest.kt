@@ -32,13 +32,6 @@ class TitleKeyTest {
         assertNotEquals(TitleKey.normalize("Maa 4K"), TitleKey.normalize("Gemini HD"))
     }
 
-    @Test fun `variant labels`() {
-        assertEquals("Hindi · 4K", TitleKey.variantLabel("ABC Hindi 4K"))
-        assertEquals("Tamil", TitleKey.variantLabel("ABC - Tamil"))
-        assertEquals("Hindi", TitleKey.variantLabel("ABC South Dub"))
-        assertEquals("ABC", TitleKey.variantLabel("ABC"))
-    }
-
     @Test
     fun `one-word channel needs a separator`() {
         assertEquals("Star Wars: Visions", TitleKey.stripReleaseNoise("Star Wars: Visions"))

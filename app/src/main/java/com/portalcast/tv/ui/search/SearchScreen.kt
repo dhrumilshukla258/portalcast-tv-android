@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.portalcast.tv.ui.discover.PivotRowToTop
+import com.portalcast.tv.ui.discover.VariantPickerDialog
 import com.portalcast.tv.ui.components.PersonTile
 import com.portalcast.tv.ui.components.PersonEntry
 import com.portalcast.tv.data.model.PersonCredit
@@ -22,8 +23,6 @@ import com.portalcast.tv.ui.components.rememberGridFocus
 import com.portalcast.tv.ui.components.rememberedIn
 import com.portalcast.tv.ui.components.rememberFocusMemory
 import com.portalcast.tv.ui.components.focusMemory
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,7 +41,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,20 +53,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.portalcast.tv.appContainer
 import com.portalcast.tv.data.model.MediaItem
@@ -85,7 +76,6 @@ import com.portalcast.tv.ui.components.rememberServerUrl
 import com.portalcast.tv.ui.live.ChannelRow
 import com.portalcast.tv.ui.live.EpgLookup
 import com.portalcast.tv.ui.theme.AppColors
-import com.portalcast.tv.util.TitleKey
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 
@@ -192,13 +182,14 @@ fun SearchScreen(
         }
     }
 
+    val serverUrl by container.sessionStore.serverUrl.collectAsStateWithLifecycle()
     state.discoverVariants?.let { v ->
-        val serverUrl by container.sessionStore.serverUrl.collectAsStateWithLifecycle()
-        com.portalcast.tv.ui.discover.VariantPickerDialog(v, serverUrl, onChoose = vm::chooseDiscoverVariant, onDismiss = vm::dismissDiscoverVariants)
+        VariantPickerDialog(v, serverUrl, onChoose = vm::chooseDiscoverVariant, onDismiss = vm::dismissDiscoverVariants)
     }
 
     state.picker?.let { (group, _) ->
-        VersionPicker(group = group, onChoose = vm::chooseVariant, onDismiss = vm::dismissPicker)
+        val versions = remember(group) { group.forPicker() }
+        VariantPickerDialog(versions, serverUrl, onChoose = { vm.chooseVariant(group.variants[versions.indexOf(it)]) }, onDismiss = vm::dismissPicker)
     }
 }
 
@@ -432,46 +423,4 @@ private fun ChannelList(state: SearchViewModel.State, vm: SearchViewModel, onPla
 private fun rememberIs24h(): Boolean {
     val context = LocalContext.current
     return remember { android.text.format.DateFormat.is24HourFormat(context) }
-}
-
-/** Glass dialog listing a title's versions (language · quality), first one focused. */
-@Composable
-private fun VersionPicker(group: SearchViewModel.TitleGroup, onChoose: (MediaItem) -> Unit, onDismiss: () -> Unit) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(group.key) { runCatching { first.requestFocus() } }
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .width(620.dp)
-                .background(AppColors.Background.copy(alpha = 0.96f), RoundedCornerShape(18.dp))
-                .padding(28.dp),
-        ) {
-            Text(group.title, style = MaterialTheme.typography.headlineSmall, color = AppColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${group.variants.size} versions · choose one", style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
-            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(6.dp)) {
-                itemsIndexed(group.variants, key = { i, v -> "$i:${v.id}" }) { i, v ->
-                    val shape = RoundedCornerShape(12.dp)
-                    Surface(
-                        onClick = { onChoose(v) },
-                        modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-                        shape = ClickableSurfaceDefaults.shape(shape = shape),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-                        border = ClickableSurfaceDefaults.border(
-                            border = Border(BorderStroke(1.dp, AppColors.GlassBorder), shape = shape),
-                            focusedBorder = Border(BorderStroke(3.dp, AppColors.Focus), shape = shape),
-                        ),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AppColors.GlassFill, contentColor = AppColors.Text,
-                            focusedContainerColor = AppColors.GlassFillFocused, focusedContentColor = AppColors.Text,
-                        ),
-                    ) {
-                        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
-                            Text(v.versionLabel?.takeIf { it.isNotBlank() } ?: TitleKey.variantLabel(v.displayTitle), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(v.displayTitle, style = MaterialTheme.typography.bodySmall, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

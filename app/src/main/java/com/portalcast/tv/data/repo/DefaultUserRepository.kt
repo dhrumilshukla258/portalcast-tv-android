@@ -6,8 +6,10 @@ import com.portalcast.tv.data.net.ApiError
 import com.portalcast.tv.data.net.ApiService
 import com.portalcast.tv.data.net.apiCall
 import com.portalcast.tv.data.store.SessionSource
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Provider key, preferences and progress (contract §3.6, §6).
@@ -56,6 +58,10 @@ class DefaultUserRepository(
     private val changing = Mutex()
 
     override suspend fun changePreferences(change: (Preferences) -> Preferences): Result<Preferences> =
+        // To its end, also when the screen that asked is left meanwhile.
+        withContext(NonCancellable) { changeInTurn(change) }
+
+    private suspend fun changeInTurn(change: (Preferences) -> Preferences): Result<Preferences> =
         changing.withLock { super.changePreferences(change) }
 
     /** Cached for [PROGRESS_TTL_MS] like the webui, so a burst of callers shares one fetch. */

@@ -61,6 +61,10 @@ class SearchViewModel(
     data class TitleGroup(val key: String, val title: String, val variants: List<MediaItem>) {
         /** What the cards show: the first version, titled with the clean name. */
         val display: MediaItem get() = variants.first().copy(title = title, name = title)
+        /** [variants] as Home's version picker shows them: under the clean title, with the server's short label. */
+        fun forPicker(): List<MediaItem> = variants.map {
+            it.copy(title = title, name = title, variantLabel = it.versionLabel?.takeIf { l -> l.isNotBlank() } ?: it.displayTitle)
+        }
         val versionsLabel: String? get() = if (variants.size > 1) "${variants.size} versions" else variants.first().displayYear
     }
 

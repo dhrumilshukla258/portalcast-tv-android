@@ -54,8 +54,6 @@ object TitleKey {
         "\\b(" + (ALIAS_TO_CANONICAL.keys + QUALITY_TAGS + LANGUAGE_SUB_PATTERN).sortedByDescending { it.length }.joinToString("|") + ")\\b",
         RegexOption.IGNORE_CASE,
     )
-    private val LANGUAGE_RE = Regex("\\b($LANGUAGE_ALTERNATION)\\b", RegexOption.IGNORE_CASE)
-    private val QUALITY_RE = Regex("\\b(" + QUALITY_TAGS.sortedByDescending { it.length }.joinToString("|") + ")\\b", RegexOption.IGNORE_CASE)
 
     private val CHANNEL_PREFIX_RE = Regex(
         "^(Colors(?:\\s+(?:Kannada|Tamil|Gujarati|Bangla|Marathi|Odia|Punjabi|Rishtey|Super|Infinity))?|Zee(?:\\s+(?:TV|Telugu|Tamil|Kannada|Marathi|Bangla|Punjabi|Malayalam|Cafe|Cinema|News|Anmol|Bollywood|Classic|Action|World))?|Star(?:\\s+(?:Plus|Vijay|Jalsha|Pravah|Suvarna|Maa|Bharat|Utsav|Gold|World|Movies|Sports))?|Sony(?:\\s+(?:TV|SAB|Liv|Max|Aath|Rox|Marathi))?|Sun(?:\\s+(?:TV|Bangla|Marathi|Neo|Life))?|Gemini(?:\\s+(?:TV|Music|Movies))?|Maa(?:\\s+(?:TV|Gold|Movies))?|ETV(?:\\s+(?:Telugu|Plus|Andhra))?|Life\\s+OK|Asianet|Vijay\\s*TV|SAB\\s*TV|Rishtey|Big\\s+Magic|Aaj\\s+Tak|Republic\\s*TV|NDTV|CNN|BBC|Discovery|National\\s+Geographic|Nat\\s+Geo|HUM\\s*TV|ARY\\s*Digital|Har\\s*Pal\\s*Geo|MUN\\s*TV|Dangal\\s*TV|And\\s*TV|MTV|Express\\s*Tv|Urdu\\s*Tv\\s*Show|Urdu\\s*1|Untold(?:\\s+UK)?)\\b\\s*([:|\\-])?\\s*",
@@ -81,19 +79,5 @@ object TitleKey {
         val stripped = stripReleaseNoise(name).lowercase()
         val collapsed = stripped.replace(Regex("\\s*:\\s*"), " ").replace(Regex("\\s+"), " ").trim()
         return collapsed.ifEmpty { name.trim().lowercase() }
-    }
-
-    /**
-     * Short label for one version, e.g. "Hindi · 4K" or "Tamil", from the tags in its raw
-     * name. Falls back to the raw name when it carries no recognisable tags.
-     */
-    fun variantLabel(name: String): String {
-        val languages = LANGUAGE_RE.findAll(name).mapNotNull { ALIAS_TO_CANONICAL[it.value.lowercase()] }.distinct().toList()
-        // Quality tags from what's left after removing language phrases, so "South Dub" counts
-        // once as Hindi instead of also yielding a stray "Dub".
-        val rest = LANGUAGE_RE.replace(name, " ")
-        val qualities = QUALITY_RE.findAll(rest).map { it.value.trim() }.distinctBy { it.uppercase() }.toList()
-        val parts = languages + qualities
-        return if (parts.isEmpty()) name.trim() else parts.joinToString(" · ")
     }
 }

@@ -16,6 +16,12 @@ class SearchGroupingTest {
         assertEquals("Batman Begins", groups[0].display.displayTitle)
     }
 
+    @Test fun `the version picker gets the clean title and the server's labels, as Home's`() {
+        val versions = SearchViewModel.group(emptyList(), listOf(m("1", "Dune Hindi 4K").copy(versionLabel = "Hindi 4K"), m("2", "Dune Tamil"))).single().forPicker()
+        assertEquals(listOf("Dune", "Dune"), versions.map { it.displayTitle })
+        assertEquals(listOf("Hindi 4K", "Dune Tamil"), versions.map { it.variantLabel })
+    }
+
     @Test fun `later pages extend existing groups without duplicates`() {
         val p1 = SearchViewModel.group(emptyList(), listOf(m("1", "Dune Hindi"), m("2", "Arrival")))
         val p2 = SearchViewModel.group(p1, listOf(m("3", "Dune Tamil"), m("1", "Dune Hindi"), m("5", "Sicario")))
