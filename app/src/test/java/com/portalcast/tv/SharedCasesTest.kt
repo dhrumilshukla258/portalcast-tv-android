@@ -1,6 +1,7 @@
 package com.portalcast.tv
 
 import com.portalcast.tv.data.model.MediaItem
+import com.portalcast.tv.data.model.Ratings
 import com.portalcast.tv.ui.discover.VariantLabels
 import com.portalcast.tv.ui.player.PlayerViewModel
 import com.portalcast.tv.ui.series.EpisodeInfo
@@ -46,6 +47,27 @@ class SharedCasesTest {
             }
             val order = c.getValue("order").jsonArray.map { it.jsonPrimitive.content }
             assertEquals(c.getValue("name").jsonPrimitive.content, order, EpisodeInfo.sortEpisodes(episodes).map { it.name })
+        }
+    }
+
+    private fun nullable(e: kotlinx.serialization.json.JsonElement?): JsonPrimitive? = (e as? JsonPrimitive)?.takeIf { it !is JsonNull }
+
+    @Test fun ratingLabel() {
+        for (c in SharedCases.load("rating-label.json")) {
+            val value = nullable(c["value"])?.content
+            assertEquals("rating of $value", nullable(c["label"])?.content, Ratings.label(value))
+        }
+    }
+
+    @Test fun seasonNumber() {
+        for (c in SharedCases.load("season-number.json")) {
+            val season = MediaItem(
+                id = "s",
+                name = c.getValue("name").jsonPrimitive.content,
+                seasonNumber = nullable(c["seasonNumber"])?.int,
+                number = nullable(c["number"])?.int,
+            )
+            assertEquals(c.getValue("name").jsonPrimitive.content, nullable(c["result"])?.int, EpisodeInfo.seasonNumberOrNull(season))
         }
     }
 }

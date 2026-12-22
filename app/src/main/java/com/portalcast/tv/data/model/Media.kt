@@ -109,7 +109,7 @@ data class MediaItem(
      * TVmaze), else the portal's IMDb field, else its own rating. "★ 7.8 IMDb".
      */
     val displayRating: String? get() {
-        fun ok(r: String?) = r != null && r.isNotBlank() && r != "-" && (r.toDoubleOrNull()?.let { it > 0.0 } ?: true)
+        fun ok(r: String?) = Ratings.label(r) != null
         return when {
             ok(ratingBest) -> "★ $ratingBest" + (ratingSource?.let { " $it" } ?: "")
             ok(ratingImdb) -> "★ $ratingImdb IMDb"
@@ -222,3 +222,9 @@ data class OpenSubtitlesLinkRequest(val username: String? = null, val password: 
 
 @Serializable
 data class SubdlKeyRequest(val apiKey: String)
+
+/** What a rating shows: the server's text as it is, nothing for blank, "-" or a number not above 0. The web app's ratingLabel does the same (shared-cases/rating-label.json). */
+object Ratings {
+    fun label(r: String?): String? =
+        r?.takeIf { it.isNotBlank() && it != "-" && (it.toDoubleOrNull()?.let { d -> d > 0.0 } ?: true) }
+}

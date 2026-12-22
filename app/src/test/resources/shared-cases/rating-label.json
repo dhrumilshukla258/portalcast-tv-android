@@ -1,0 +1,16 @@
+{
+  "about": "What a rating badge says: the server's text as it is; nothing for blank, \"-\" or a number not above 0. Taken from the Android TV app's displayRating (Ratings.label). The same file is in portalcast-webui tests/shared-cases and portalcast-tv-android app/src/test/resources/shared-cases; both repos' tests run it.",
+  "cases": [
+    { "value": "8.0", "label": "8.0" },
+    { "value": "8", "label": "8" },
+    { "value": "7.8", "label": "7.8" },
+    { "value": "0", "label": null },
+    { "value": "0.0", "label": null },
+    { "value": "-1", "label": null },
+    { "value": "-", "label": null },
+    { "value": "", "label": null },
+    { "value": "  ", "label": null },
+    { "value": null, "label": null },
+    { "value": "N/A", "label": "N/A" }
+  ]
+}

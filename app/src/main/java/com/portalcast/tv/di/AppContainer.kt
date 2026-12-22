@@ -30,6 +30,7 @@ import com.portalcast.tv.playback.DefaultProgressReporter
 import com.portalcast.tv.playback.DefaultStreamResolver
 import com.portalcast.tv.playback.ProgressReporter
 import com.portalcast.tv.playback.StreamResolver
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -140,12 +141,14 @@ class AppContainer(app: Application) {
     // ---- playback (Phase 1c) ----------------------------------------------------
 
     /** movie-link resolution + per-session URL cache; live plays `channel.cmd`. */
-    val streamResolver: StreamResolver = DefaultStreamResolver(api, sessionStore)
+    val streamResolver: StreamResolver = DefaultStreamResolver(api, sessionStore).also { r ->
+        r.directLive = { localPrefs.directLiveStreams.first() }
+    }
 
     /** Contract 6.2 progress rows: 30 s cadence, two rows per episode, never for live. */
     /** The viewer's theme: this TV's last one, then the account's (ui/theme/ThemeSync.kt). */
     val themeSync = com.portalcast.tv.ui.theme.ThemeSync(localPrefs, authRepository, userRepository)
-    val progressReporter: ProgressReporter = DefaultProgressReporter(userRepository, sessionStore)
+    val progressReporter: ProgressReporter = DefaultProgressReporter(userRepository, sessionStore, seriesRepository)
 
     companion object {
         /** Never actually contacted; [DynamicBaseUrlInterceptor] rewrites every request. */

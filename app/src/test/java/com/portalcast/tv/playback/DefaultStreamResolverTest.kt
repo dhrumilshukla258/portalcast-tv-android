@@ -152,6 +152,18 @@ class DefaultStreamResolverTest {
     }
 
     @Test
+    fun `direct live streams ask the server for proxy 0`() = runTest {
+        val channel = Channel(id = "101", name = "BBC One", cmd = "$origin/live.m3u8?t=xyz&id=101&proxy=1")
+        val session = PlaybackSession.Live(channel, listOf(channel))
+        resolver.directLive = { true }
+        assertEquals("$origin/live.m3u8?t=xyz&id=101&proxy=0", resolver.resolve(session).getOrThrow().url)
+        assertEquals("a?proxy=0&x=1", DefaultStreamResolver.asksDirect("a?proxy=1&x=1"))
+        assertEquals("a?x=1&proxy=10", DefaultStreamResolver.asksDirect("a?x=1&proxy=10"))
+        resolver.directLive = { false }
+        assertEquals(channel.cmd, resolver.resolve(session).getOrThrow().url)
+    }
+
+    @Test
     fun `no server configured fails with NoServer`() = runTest {
         val noServer = DefaultStreamResolver(api) { null }
         val failure = noServer.resolve(PlaybackSession.Movie(movieItem, "f1", null)).exceptionOrNull()

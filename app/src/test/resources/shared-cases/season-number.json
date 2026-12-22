@@ -1,0 +1,16 @@
+{
+  "about": "A season's real number, or null when nothing says it (movie-link's series is then left out): season_number, else number, else \"Season 7\" or \"S07\" in the name; never the first number in the name. Taken from the Android TV app's EpisodeInfo.seasonNumberOrNull (EpisodeInfoTest). The same file is in portalcast-webui tests/shared-cases and portalcast-tv-android app/src/test/resources/shared-cases; both repos' tests run it.",
+  "cases": [
+    { "name": "Season 1. Mylanchi S07", "seasonNumber": 7, "number": null, "result": 7 },
+    { "name": "Specials", "seasonNumber": 0, "number": null, "result": 0 },
+    { "name": "Season 9", "seasonNumber": null, "number": 4, "result": 4 },
+    { "name": "Lost: Season 2", "seasonNumber": null, "number": null, "result": 2 },
+    { "name": "Mylanchi S07", "seasonNumber": null, "number": null, "result": 7 },
+    { "name": "Season 3", "seasonNumber": null, "number": null, "result": 3 },
+    { "name": "24", "seasonNumber": null, "number": null, "result": null },
+    { "name": "9-1-1", "seasonNumber": null, "number": null, "result": null },
+    { "name": "The 100", "seasonNumber": null, "number": null, "result": null },
+    { "name": "1883", "seasonNumber": null, "number": null, "result": null },
+    { "name": "Specials", "seasonNumber": null, "number": null, "result": null }
+  ]
+}

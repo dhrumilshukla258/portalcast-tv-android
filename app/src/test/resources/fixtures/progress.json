@@ -15,6 +15,7 @@
     "mediaId": "e1",
     "progress": 120,
     "completed": false,
+    "updatedAt": "2026-10-18T11:00:00.000Z",
     "meta": {
       "id": "s1", "playbackFileId": "e1", "mediaId": "e1", "itemId": "s1", "seasonId": "sea1", "categoryId": "3",
       "type": "series", "title": "The Show", "currentTime": 120, "duration": 2400, "progressPercent": 5,
@@ -26,6 +27,7 @@
     "mediaId": "s1",
     "progress": 120,
     "completed": false,
+    "updatedAt": "2026-10-18T11:00:00.000Z",
     "meta": {
       "id": "s1", "playbackFileId": "e1", "mediaId": "e1", "itemId": "s1", "seasonId": "sea1", "categoryId": "3",
       "type": "series", "title": "The Show", "currentTime": 120, "duration": 2400, "progressPercent": 5,

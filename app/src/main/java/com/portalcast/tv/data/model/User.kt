@@ -97,6 +97,14 @@ data class ProgressMeta(
     val cmd: String? = null,
     val series_number: LenientInt? = null,
     val catalogId: String? = null,       // "movie_<id>" | "series_<id>"
+    /** The episode's own id in its season's list; often the file's id, not always. */
+    val episodeCardId: String? = null,
+    /** An episode in progress that was finished before: its Watched mark stays. */
+    val watched: LenientBool? = null,
+    /** Server only: a copy of that row for another version of the title. */
+    val mirrorOf: String? = null,
+    /** Server only: the row that says a title was marked watched. */
+    val markedWatched: LenientBool? = null,
 ) {
     fun toJson(): JsonObject = AppJson.encodeToJsonElement(this).jsonObject
 }

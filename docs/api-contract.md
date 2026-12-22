@@ -188,7 +188,8 @@ treat 403 on these four routes as "cold".)
   own quality-string name.
 - `itemId` / `itemType` (`movie` | `episode`): the browsed item, sent for the server's broken-stream
   tracking (3 failed attempts in 24 h auto-hide a movie; admins review them). Older servers ignore them.
-- `series`: omit for movies. For episodes send `series_number`. (On Stalker
+- `series`: omit for movies. For episodes send `series_number`, else the season's real number
+  (`EpisodeInfo.seasonNumberOrNull`), else omit it; never a guess. (On Stalker
   the server passes it to the portal as the episode selector; on Xtream it is
   only used to look up the container extension.)
 - 401 if the token is bad; mint a new link on any 401/403 from the stream.
@@ -306,7 +307,10 @@ URLs come through absolute and load directly. Never use `stream_icon` or
   On 404/502 retry with backoff (1 s, 2 s, 4 s, cap 5 s, max 10).
 - Alternative `proxy=0` (direct 302 to the CDN) saves server bandwidth but
   needs `allowCrossProtocolRedirects` and loses admin tracking. The default is `proxy=1`;
-  Settings has a "direct live streams" switch (`LocalPrefs.directLiveStreams`).
+  Settings has a "direct live streams" switch (`LocalPrefs.directLiveStreams`): on, the resolver
+  turns `proxy=1` into `proxy=0` in the live link (`DefaultStreamResolver.directLive`). The server
+  decides: unless its admin set `ALLOW_DIRECT_STREAMS` it relays the stream anyway. The web app
+  has no such switch for live (its proxy shield only picks between two equal links for live).
 
 ### 5.2 VOD (`/api/proxy?t=`)
 
@@ -359,23 +363,44 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
   scoped to the server's active profile.
 - `PUT /api/user/progress` body `{ mediaId, progress, completed, meta }`
   (**PUT**, the docs say POST). `DELETE /api/user/progress/<urlencoded mediaId>`.
-- Mirror the webui exactly or Continue Watching will not line up across devices:
+- Every app writes and reads the rows alike. Reading: `ShowProgress` (web: `src/utils/showProgress.ts`);
+  writing: `DefaultProgressReporter` (web: `useProgressTracking.ts`); cases for both:
+  `shared-cases/finished-episode.json`.
   - Movies: `mediaId` = movie id. One row.
-  - Episodes: **two rows per save**, one under the episode file id and one
-    under the series id. Same `meta`.
+  - Episodes: **two rows per save** with the same `meta`: the **file row** under the played file's id and
+    the **show row** under the series id. A file's id can differ from its episode's id.
   - `meta` = `{ id, playbackFileId, mediaId, itemId, seasonId, categoryId,
     type: "movie"|"series", title, currentTime, duration, progressPercent (int),
     timestamp (ms), name, episodeTitle, screenshot_uri, is_series: 0|1, cmd,
-    series_number, catalogId: "movie_<id>"|"series_<id>" }`.
+    series_number, catalogId: "movie_<id>"|"series_<id>", episodeCardId, watched }`.
+    For an episode `id`, `playbackFileId` and `itemId` are the file's id, `mediaId` the series id,
+    `episodeCardId` the episode's own id; `watched: true` = in progress again, finished before.
   - Save every **30 s** during playback, on pause, on stop, on back.
   - Skip when `currentTime <= 2`, no duration, or `>= 90 %`.
-  - At ≥ 90 % or `ended`: PUT `completed: true` with `progress = duration`.
+  - A movie at >= 90 % or `ended`: `completed: true`, `progress = duration`.
+  - An episode at >= 90 % or `ended`: its file row gets `completed: true` and keeps it. Then the show
+    row is written once more: at the next episode, not started (`completed: false`, `progress: 0`;
+    `id`, `playbackFileId`, `itemId`, `episodeCardId` = that episode's id, `seasonId` its season), or
+    `completed: true` after the last. Next = the first unwatched episode after this one in its season,
+    else in the later seasons (up to 5; Specials never follow a season). When that cannot be looked up
+    the show row stays as it is.
+  - A not-started row has the episode's id, not a file's: resolve the file (3.3) before playing.
   - Resume when `progress > 2` and not completed.
   - Never for live TV.
-- Continue Watching row = not-completed rows with `meta.type != "tv"`, sorted
-  by `meta.timestamp` desc, deduped by `meta.id ?: itemId ?: mediaId`.
-  Discover recommendations read `meta.progressPercent`, `meta.duration`,
-  `meta.catalogId`, `meta.type`.
+- Continue Watching: rows by last write (`updatedAt`, else `meta.timestamp`), newest first.
+  - Shows: one card each, from the newest show row only, and only while it is unfinished and its episode
+    has not been finished since. Rows are of one show when they share `catalogId` or the series id; a
+    row with `meta.mirrorOf` (the server's copy for another version) belongs to the original's show; the
+    server's `watched:<content id>` row (`meta.markedWatched`) is a finished show row.
+  - Movies: not completed, one per `meta.id ?: itemId ?: mediaId`.
+  - Removing a show's card deletes its unfinished show rows and that episode's unfinished rows, not
+    the finished ones.
+- An episode is watched when a row for its episode id or file id is `completed` or has `meta.watched`.
+- Rows of older apps are read as today's (`ShowProgress.currentRows`), not rewritten. Older web apps
+  finished an episode by completing the show row and writing, under the finished file's id and the next
+  episode's id, a 0 s row with `itemId` = the finished file and `playbackFileId` = the next episode.
+  Older TV apps completed both rows after every episode, so such a show has no card until it is played.
+- Discover recommendations read `meta.progressPercent`, `meta.duration`, `meta.catalogId`, `meta.type`.
 
 ### 6.3 Socket.IO (not used by this app)
 

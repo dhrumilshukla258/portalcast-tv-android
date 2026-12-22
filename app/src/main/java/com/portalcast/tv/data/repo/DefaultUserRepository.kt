@@ -53,7 +53,7 @@ class DefaultUserRepository(
 
     /** Cached for [PROGRESS_TTL_MS] like the webui, so a burst of callers shares one fetch. */
     override suspend fun progress(forceRefresh: Boolean): Result<List<ProgressRecord>> = progressCache.get(forceRefresh) {
-        apiCall(ApiPaths.PROGRESS) { api.progress() }
+        apiCall(ApiPaths.PROGRESS) { ShowProgress.currentRows(api.progress()) }
     }
 
     override suspend fun saveProgress(record: ProgressRecord): Result<Unit> {
@@ -66,35 +66,18 @@ class DefaultUserRepository(
         return apiCall(ApiPaths.PROGRESS) { api.deleteProgress(mediaId) }.map { }
     }
 
-    override suspend fun continueWatching(): Result<List<ProgressRecord>> = progress().map { selectContinueWatching(it) }
+    override suspend fun continueWatching(): Result<List<ProgressRecord>> = progress().map { ShowProgress.continueRows(it) }
+
+    override suspend fun removeFromContinue(mediaId: String): Result<Unit> {
+        val stored = apiCall(ApiPaths.PROGRESS) { api.progress() }.getOrElse { return Result.failure(it) }
+        for (id in ShowProgress.rowsToRemove(stored, mediaId)) deleteProgress(id).onFailure { return Result.failure(it) }
+        return Result.success(Unit)
+    }
 
     companion object {
         const val PROGRESS_TTL_MS = 4_000L
         /** What the webui assumes when `/api/v2/provider-key` does not exist (pre-2026-09-21 servers). */
         const val FALLBACK_PROVIDER_KEY = "stalker_unknown"
-
-        /**
-         * The webui's Continue Watching selection (ContinueWatching.tsx): rows that are
-         * not completed and not live TV, newest `meta.timestamp` first, one per
-         * `meta.id ?: meta.itemId ?: meta.mediaId ?: mediaId`, skipping ids that also
-         * have a completed row.
-         */
-        fun selectContinueWatching(rows: List<ProgressRecord>): List<ProgressRecord> {
-            val completedIds = rows.asSequence().filter { it.completed }.map { it.mediaId }.toHashSet()
-            val seen = HashSet<String>()
-            return rows.asSequence()
-                .filter { !it.completed }
-                .map { it to it.parsedMeta }
-                .filter { (_, meta) -> meta?.type != "tv" }
-                .sortedByDescending { (_, meta) -> meta?.timestamp ?: 0L }
-                .filter { (row, meta) ->
-                    val id = listOf(meta?.id, meta?.itemId, meta?.mediaId, row.mediaId).firstOrNull { !it.isNullOrBlank() }
-                        ?: return@filter false
-                    id !in completedIds && seen.add(id)
-                }
-                .map { it.first }
-                .toList()
-        }
     }
 }
 

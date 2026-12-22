@@ -48,11 +48,14 @@ interface UserRepository {
     suspend fun preferences(forceRefresh: Boolean = false): Result<Preferences>
     /** Sends only the non-null fields of [patch]; maps must be whole. Returns merged prefs. */
     suspend fun updatePreferences(patch: Preferences): Result<Preferences>
+    /** The viewer's rows, older apps' rows read as today's ([ShowProgress.currentRows]). */
     suspend fun progress(forceRefresh: Boolean = false): Result<List<ProgressRecord>>
     suspend fun saveProgress(record: ProgressRecord): Result<Unit>
     suspend fun deleteProgress(mediaId: String): Result<Unit>
-    /** Not-completed, non-tv rows sorted by meta.timestamp desc, deduped (contract §6.2). */
+    /** One row per show and per movie to go on with, newest first ([ShowProgress.continueRows], contract §6.2). */
     suspend fun continueWatching(): Result<List<ProgressRecord>>
+    /** Takes a card off Continue Watching: every stored row that would bring it back. */
+    suspend fun removeFromContinue(mediaId: String): Result<Unit> = deleteProgress(mediaId)
 }
 
 interface LiveRepository {

@@ -27,6 +27,7 @@ object Copy {
         const val RECOMMENDED = "Recommended for you"
         const val WHATS_NEW = "What's new"
         const val CLEAR_FILTERS = "Clear filters"
+        fun availableVersions(count: Int) = "Available in $count versions. Pick one:"
         fun becauseYouWatched(title: String) = "Because you watched $title"
         fun couldntOpen(title: String) = "Couldn't open \"$title\""
     }

@@ -23,11 +23,11 @@ class SeriesProgressTest {
 
     @Test
     fun episodeFractionsKeyByEpisodeIdNotSeriesId() {
-        val f = SeriesProgress.episodeFractions(listOf(episodeRow, seriesRow), "s1")
+        val f = SeriesProgress.episodeFractions(listOf(episodeRow, seriesRow))
         assertEquals(0.3f, f["ep3"]!!, 0.001f)
         assertNull(f["s1"])
         // Only the series row present (e.g. older save): still maps via meta.id.
-        assertEquals(0.3f, SeriesProgress.episodeFractions(listOf(seriesRow), "s1")["ep3"]!!, 0.001f)
+        assertEquals(0.3f, SeriesProgress.episodeFractions(listOf(seriesRow))["ep3"]!!, 0.001f)
     }
 
     @Test
@@ -50,14 +50,6 @@ class SeriesProgressTest {
         assertEquals("Resume S1E3 · 05:00", SeriesProgress.resumeLabel(meta, episodes[1], 300_000))
         assertEquals("Resume The Third · 05:00", SeriesProgress.resumeLabel(meta, null, 300_000))
         assertEquals("Resume", SeriesProgress.resumeLabel(null, null, null))
-    }
-
-    @Test
-    fun seasonNumberFallbacks() {
-        assertEquals(4, SeriesProgress.seasonNumber(MediaItem(number = 4, name = "Season 9"), 0))
-        assertEquals(2, SeriesProgress.seasonNumber(MediaItem(name = "Season 2"), 0))
-        assertEquals(3, SeriesProgress.seasonNumber(MediaItem(name = "Specials"), 2))
-        assertEquals(1, SeriesProgress.seasonNumber(null, 0))
     }
 
     @Test

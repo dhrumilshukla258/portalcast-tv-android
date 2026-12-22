@@ -1,0 +1,156 @@
+{
+  "about": "What a viewer sees after watching a show: steps applied to a store of progress rows, then the Continue Watching cards, the episodes marked watched and the episode the series page offers. Every case runs on each show in `shows` (in the second one a file's id differs from its episode's). Episodes are named <season>x<episode>. `cards`: at 0 s a card is the episode itself, later its file. `old`: rows exactly as installed apps from before this rule write them (`oldRows`; {ep.*} = the episode, {next.*} = the one after it). `write`: rows as given. `byFile`: old rows name only files, so watched marks are looked up by file id. The rule: web src/utils/showProgress.ts, Android data/repo/ShowProgress.kt. The same file is in portalcast-webui tests/shared-cases and portalcast-tv-android app/src/test/resources/shared-cases; both repos' tests run it.",
+  "durationSec": 2400,
+  "shows": [
+    {
+      "id": "s9", "title": "The Lighthouse",
+      "seasons": [
+        { "id": "s9-2", "number": 2, "episodes": [
+          { "key": "2x1", "id": "e21", "file": "e21", "name": "Episode 1. Echo" },
+          { "key": "2x2", "id": "e22", "file": "e22", "name": "Episode 2. Foxtrot" } ] },
+        { "id": "s9-1", "number": 1, "episodes": [
+          { "key": "1x4", "id": "e14", "file": "e14", "name": "Episode 4. Delta" },
+          { "key": "1x3", "id": "e13", "file": "e13", "name": "Episode 3. Charlie" },
+          { "key": "1x2", "id": "e12", "file": "e12", "name": "Episode 2. Bravo" },
+          { "key": "1x1", "id": "e11", "file": "e11", "name": "Episode 1. Alpha" } ] },
+        { "id": "s9-0", "number": 0, "episodes": [
+          { "key": "0x1", "id": "e01", "file": "e01", "name": "Episode 1. Making of" } ] }
+      ]
+    },
+    {
+      "id": "s20", "title": "Harbour Street",
+      "seasons": [
+        { "id": "s20-2", "number": 2, "episodes": [
+          { "key": "2x1", "id": "n21", "file": "f21", "name": "Episode 1. Echo" },
+          { "key": "2x2", "id": "n22", "file": "f22", "name": "Episode 2. Foxtrot" } ] },
+        { "id": "s20-1", "number": 1, "episodes": [
+          { "key": "1x4", "id": "n14", "file": "f14", "name": "Episode 4. Delta" },
+          { "key": "1x3", "id": "n13", "file": "f13", "name": "Episode 3. Charlie" },
+          { "key": "1x2", "id": "n12", "file": "f12", "name": "Episode 2. Bravo" },
+          { "key": "1x1", "id": "n11", "file": "f11", "name": "Episode 1. Alpha" } ] },
+        { "id": "s20-0", "number": 0, "episodes": [
+          { "key": "0x1", "id": "n01", "file": "f01", "name": "Episode 1. Making of" } ] }
+      ]
+    }
+  ],
+  "oldRows": {
+    "webFinish": [
+      { "mediaId": "{series}", "progress": 2400, "completed": true, "meta": { "mediaId": "{series}", "itemId": "{ep.file}", "type": "series", "timestamp": 1 } },
+      { "mediaId": "{ep.file}", "progress": 0, "completed": false, "meta": { "id": "{ep.file}", "playbackFileId": "{next.id}", "mediaId": "{next.id}", "itemId": "{ep.file}", "seasonId": null, "categoryId": null, "type": "series", "title": "{title}", "currentTime": 0, "duration": 0, "progressPercent": 0, "timestamp": 1, "name": "{title}", "episodeTitle": "{next.name}", "screenshot_uri": "", "is_series": 1, "cmd": "", "series_number": 1 } },
+      { "mediaId": "{next.id}", "progress": 0, "completed": false, "meta": { "id": "{ep.file}", "playbackFileId": "{next.id}", "mediaId": "{next.id}", "itemId": "{ep.file}", "seasonId": null, "categoryId": null, "type": "series", "title": "{title}", "currentTime": 0, "duration": 0, "progressPercent": 0, "timestamp": 1, "name": "{title}", "episodeTitle": "{next.name}", "screenshot_uri": "", "is_series": 1, "cmd": "", "series_number": 1 } }
+    ],
+    "webFinishLast": [
+      { "mediaId": "{series}", "progress": 2400, "completed": true, "meta": { "mediaId": "{series}", "itemId": "{ep.file}", "type": "series", "timestamp": 1 } },
+      { "mediaId": "{ep.file}", "progress": 2400, "completed": true, "meta": { "mediaId": "{series}", "itemId": "{ep.file}", "type": "series", "timestamp": 1 } }
+    ],
+    "androidFinish": [
+      { "mediaId": "{ep.file}", "progress": 2400, "completed": true, "meta": { "id": "{ep.file}", "playbackFileId": "{ep.file}", "mediaId": "{series}", "itemId": "{ep.file}", "seasonId": "{season}", "type": "series", "title": "{title}", "currentTime": 2400, "duration": 2400, "progressPercent": 100, "timestamp": 1, "name": "{title}", "episodeTitle": "{ep.name}", "screenshot_uri": "", "is_series": 1, "series_number": 1, "catalogId": "series_{series}" } },
+      { "mediaId": "{series}", "progress": 2400, "completed": true, "meta": { "id": "{ep.file}", "playbackFileId": "{ep.file}", "mediaId": "{series}", "itemId": "{ep.file}", "seasonId": "{season}", "type": "series", "title": "{title}", "currentTime": 2400, "duration": 2400, "progressPercent": 100, "timestamp": 1, "name": "{title}", "episodeTitle": "{ep.name}", "screenshot_uri": "", "is_series": 1, "series_number": 1, "catalogId": "series_{series}" } }
+    ],
+    "androidHalf": [
+      { "mediaId": "{ep.file}", "progress": 1200, "completed": false, "meta": { "id": "{ep.file}", "playbackFileId": "{ep.file}", "mediaId": "{series}", "itemId": "{ep.file}", "seasonId": "{season}", "type": "series", "title": "{title}", "currentTime": 1200, "duration": 2400, "progressPercent": 50, "timestamp": 1, "name": "{title}", "episodeTitle": "{ep.name}", "screenshot_uri": "", "is_series": 1, "series_number": 1, "catalogId": "series_{series}" } },
+      { "mediaId": "{series}", "progress": 1200, "completed": false, "meta": { "id": "{ep.file}", "playbackFileId": "{ep.file}", "mediaId": "{series}", "itemId": "{ep.file}", "seasonId": "{season}", "type": "series", "title": "{title}", "currentTime": 1200, "duration": 2400, "progressPercent": 50, "timestamp": 1, "name": "{title}", "episodeTitle": "{ep.name}", "screenshot_uri": "", "is_series": 1, "series_number": 1, "catalogId": "series_{series}" } }
+    ]
+  },
+  "cases": [
+    { "name": "stopped in the middle",
+      "steps": [{ "do": "watch", "episode": "1x1", "percent": 50 }],
+      "cards": [{ "episode": "1x1", "atSec": 1200 }], "watched": [], "offered": "1x1" },
+    { "name": "finished: the mark stays and the next episode is offered",
+      "steps": [{ "do": "watch", "episode": "1x1", "percent": 50 }, { "do": "finish", "episode": "1x1" }],
+      "cards": [{ "episode": "1x2", "atSec": 0 }], "watched": ["1x1"], "offered": "1x2",
+      "rows": [["{1x1.file}", true, "{1x1.file}"], ["{series}", false, "{1x2.id}"]] },
+    { "name": "several in a row",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "watch", "episode": "1x2", "percent": 50 }, { "do": "finish", "episode": "1x2" }, { "do": "finish", "episode": "1x3" }],
+      "cards": [{ "episode": "1x4", "atSec": 0 }], "watched": ["1x1", "1x2", "1x3"], "offered": "1x4" },
+    { "name": "the next one started",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "watch", "episode": "1x2", "percent": 50 }],
+      "cards": [{ "episode": "1x2", "atSec": 1200 }], "watched": ["1x1"], "offered": "1x2" },
+    { "name": "one skipped",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "finish", "episode": "1x3" }],
+      "cards": [{ "episode": "1x4", "atSec": 0 }], "watched": ["1x1", "1x3"], "offered": "1x4" },
+    { "name": "one left half-way, then further on",
+      "steps": [{ "do": "watch", "episode": "1x1", "percent": 50 }, { "do": "finish", "episode": "1x2" }],
+      "cards": [{ "episode": "1x3", "atSec": 0 }], "watched": ["1x2"], "offered": "1x3" },
+    { "name": "the next one was begun earlier: its card starts it over",
+      "steps": [{ "do": "watch", "episode": "1x2", "percent": 50 }, { "do": "finish", "episode": "1x1" }],
+      "cards": [{ "episode": "1x2", "atSec": 0 }], "watched": ["1x1"], "offered": "1x2" },
+    { "name": "the season's last goes on with the next season",
+      "steps": [{ "do": "finish", "episode": "1x4" }],
+      "cards": [{ "episode": "2x1", "atSec": 0 }], "watched": ["1x4"], "offered": "2x1" },
+    { "name": "the show's last ends it, Specials do not follow",
+      "steps": [{ "do": "finish", "episode": "2x1" }, { "do": "finish", "episode": "2x2" }],
+      "cards": [], "watched": ["2x1", "2x2"], "offered": null,
+      "rows": [["{2x1.file}", true, "{2x1.file}"], ["{series}", true, "{2x2.file}"], ["{2x2.file}", true, "{2x2.file}"]] },
+    { "name": "ended with an old episode half-way",
+      "steps": [{ "do": "watch", "episode": "1x2", "percent": 50 }, { "do": "finish", "episode": "2x2" }],
+      "cards": [], "watched": ["2x2"], "offered": null },
+    { "name": "an old one watched again, stopped in the middle",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "finish", "episode": "1x2" }, { "do": "watch", "episode": "1x1", "percent": 50 }],
+      "cards": [{ "episode": "1x1", "atSec": 1200 }], "watched": ["1x1", "1x2"], "offered": "1x1" },
+    { "name": "an old one watched again to its end goes back to the first unwatched",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "finish", "episode": "1x2" }, { "do": "watch", "episode": "1x1", "percent": 50 }, { "do": "finish", "episode": "1x1" }],
+      "cards": [{ "episode": "1x3", "atSec": 0 }], "watched": ["1x1", "1x2"], "offered": "1x3" },
+    { "name": "one watched again after the whole show",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "finish", "episode": "1x2" }, { "do": "finish", "episode": "1x3" }, { "do": "finish", "episode": "1x4" }, { "do": "finish", "episode": "2x1" }, { "do": "finish", "episode": "2x2" }, { "do": "finish", "episode": "1x2" }],
+      "cards": [], "watched": ["1x1", "1x2", "1x3", "1x4", "2x1", "2x2"], "offered": null },
+    { "name": "a special in between goes back to the seasons",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "finish", "episode": "0x1" }],
+      "cards": [{ "episode": "1x2", "atSec": 0 }], "watched": ["1x1", "0x1"], "offered": "1x2" },
+    { "name": "the show marked watched",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "markWatched" }],
+      "cards": [], "watched": ["1x1"], "offered": null },
+    { "name": "marked watched, then watched on",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "markWatched" }, { "do": "watch", "episode": "1x3", "percent": 50 }],
+      "cards": [{ "episode": "1x3", "atSec": 1200 }], "watched": ["1x1"], "offered": "1x3" },
+    { "name": "the card removed: the marks stay",
+      "steps": [{ "do": "watch", "episode": "1x3", "percent": 50 }, { "do": "finish", "episode": "1x1" }, { "do": "remove" }],
+      "cards": [], "watched": ["1x1"], "offered": null },
+    { "name": "a movie watched after it comes first",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "write", "rows": [{ "mediaId": "m1", "progress": 600, "completed": false, "meta": { "id": "m1", "mediaId": "m1", "itemId": "m1", "type": "movie", "is_series": 0, "title": "A Film", "currentTime": 600, "duration": 6000, "catalogId": "movie_m1" } }] }],
+      "cards": [{ "movie": "m1", "atSec": 600 }, { "episode": "1x2", "atSec": 0 }], "watched": ["1x1"], "offered": "1x2" },
+    { "name": "finishing puts the show first",
+      "steps": [{ "do": "watch", "episode": "1x1", "percent": 50 }, { "do": "write", "rows": [{ "mediaId": "m1", "progress": 600, "completed": false, "meta": { "id": "m1", "mediaId": "m1", "itemId": "m1", "type": "movie", "is_series": 0, "title": "A Film", "currentTime": 600, "duration": 6000, "catalogId": "movie_m1" } }] }, { "do": "finish", "episode": "1x1" }],
+      "cards": [{ "episode": "1x2", "atSec": 0 }, { "movie": "m1", "atSec": 600 }], "watched": ["1x1"], "offered": "1x2" },
+    { "name": "only the file's row was saved at the end: no card for the finished one",
+      "steps": [{ "do": "watch", "episode": "1x1", "percent": 50 }, { "do": "write", "rows": [{ "mediaId": "{1x1.file}", "progress": 2400, "completed": true, "meta": { "id": "{1x1.file}", "itemId": "{1x1.file}", "playbackFileId": "{1x1.file}", "episodeCardId": "{1x1.id}", "mediaId": "{series}", "type": "series", "is_series": 1, "title": "{title}", "catalogId": "series_{series}" } }] }],
+      "cards": [], "watched": ["1x1"], "offered": null },
+    { "name": "the server's copy of the show row for another version is the same card",
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "write", "rows": [{ "mediaId": "v2", "progress": 0, "completed": false, "meta": { "mirrorOf": "{series}", "id": "{1x2.id}", "itemId": "{1x2.id}", "playbackFileId": "{1x2.id}", "episodeCardId": "{1x2.id}", "mediaId": "{series}", "type": "series", "is_series": 1, "title": "{title}", "currentTime": 0, "duration": 0, "catalogId": "series_{series}" } }] }],
+      "cards": [{ "episode": "1x2", "atSec": 0 }], "watched": ["1x1"], "offered": "1x2" },
+
+    { "name": "old web: finished", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "1x1", "next": "1x2" }],
+      "cards": [{ "episode": "1x2", "atSec": 0 }], "watched": ["1x1"], "offered": "1x2" },
+    { "name": "old web: two in a row", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "1x1", "next": "1x2" }, { "do": "old", "rows": "webFinish", "episode": "1x2", "next": "1x3" }],
+      "cards": [{ "episode": "1x3", "atSec": 0 }], "watched": ["1x1", "1x2"], "offered": "1x3" },
+    { "name": "old web: the last one", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "2x1", "next": "2x2" }, { "do": "old", "rows": "webFinishLast", "episode": "2x2" }],
+      "cards": [], "watched": ["2x1", "2x2"], "offered": null },
+    { "name": "old web, then this rule", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "1x1", "next": "1x2" }, { "do": "finish", "episode": "1x2" }],
+      "cards": [{ "episode": "1x3", "atSec": 0 }], "watched": ["1x1", "1x2"], "offered": "1x3" },
+    { "name": "this rule, then old web", "byFile": true,
+      "steps": [{ "do": "finish", "episode": "1x1" }, { "do": "old", "rows": "webFinish", "episode": "1x2", "next": "1x3" }],
+      "cards": [{ "episode": "1x3", "atSec": 0 }], "watched": ["1x1", "1x2"], "offered": "1x3" },
+    { "name": "old web: the card removed", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "1x1", "next": "1x2" }, { "do": "remove" }],
+      "cards": [], "watched": ["1x1"], "offered": null },
+    { "name": "old web, then the show marked watched", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "1x1", "next": "1x2" }, { "do": "markWatched" }],
+      "cards": [], "watched": ["1x1"], "offered": null },
+    { "name": "old Android: stopped in the middle", "byFile": true,
+      "steps": [{ "do": "old", "rows": "androidHalf", "episode": "1x2" }],
+      "cards": [{ "episode": "1x2", "atSec": 1200 }], "watched": [], "offered": "1x2" },
+    { "name": "old Android: finished (it closed the show after every episode)", "byFile": true,
+      "steps": [{ "do": "old", "rows": "androidFinish", "episode": "1x1" }],
+      "cards": [], "watched": ["1x1"], "offered": null },
+    { "name": "old web, old Android, then this rule", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "1x1", "next": "1x2" }, { "do": "old", "rows": "androidFinish", "episode": "1x2" }, { "do": "finish", "episode": "1x3" }],
+      "cards": [{ "episode": "1x4", "atSec": 0 }], "watched": ["1x1", "1x2", "1x3"], "offered": "1x4" },
+    { "name": "old web, then old Android: no card for a watched one", "byFile": true,
+      "steps": [{ "do": "old", "rows": "webFinish", "episode": "1x1", "next": "1x2" }, { "do": "old", "rows": "androidFinish", "episode": "1x2" }],
+      "cards": [], "watched": ["1x1", "1x2"], "offered": null }
+  ]
+}

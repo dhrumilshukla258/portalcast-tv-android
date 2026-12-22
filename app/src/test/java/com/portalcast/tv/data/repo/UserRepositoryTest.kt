@@ -172,10 +172,10 @@ class UserRepositoryTest {
     }
 
     @Test
-    fun `selectContinueWatching handles an empty list and rows without meta`() {
-        assertTrue(DefaultUserRepository.selectContinueWatching(emptyList()).isEmpty())
+    fun `continueRows handles an empty list and rows without meta`() {
+        assertTrue(ShowProgress.continueRows(emptyList()).isEmpty())
         val bare = listOf(ProgressRecord(mediaId = "x"), ProgressRecord(mediaId = "x"), ProgressRecord(mediaId = ""))
-        assertEquals(listOf("x"), DefaultUserRepository.selectContinueWatching(bare).map { it.mediaId })
+        assertEquals(listOf("x"), ShowProgress.continueRows(bare).map { it.mediaId })
     }
 
     @Test

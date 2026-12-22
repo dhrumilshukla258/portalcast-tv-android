@@ -4,6 +4,7 @@ import com.portalcast.tv.data.model.Channel
 import com.portalcast.tv.data.model.MediaItem
 import com.portalcast.tv.data.model.Preferences
 import com.portalcast.tv.data.model.ProgressRecord
+import com.portalcast.tv.data.repo.FakeSeriesRepository
 import com.portalcast.tv.data.repo.UserRepository
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -208,8 +209,42 @@ class DefaultProgressReporterTest {
 
         repo.saved.clear()
         reporter.markCompleted(episode, 2_400_000)
-        assertEquals(setOf("ef-5", "s9"), repo.saved.map { it.mediaId }.toSet())
+        // Episode 3 has episode 4 after it: its file's row is finished, the series row is at episode 4.
+        assertEquals(listOf("ef-5", "s9"), repo.saved.map { it.mediaId })
+        val file = repo.saved[0]
+        assertTrue(file.completed)
+        assertEquals(2400.0, file.progress, 0.001)
+        assertEquals("e3", file.parsedMeta!!.episodeCardId)
+        val next = repo.saved[1]
+        assertFalse(next.completed)
+        assertEquals(0.0, next.progress, 0.001)
+        assertEquals("e4", next.parsedMeta!!.playbackFileId)
+        assertEquals("s9", next.parsedMeta!!.mediaId)
+        assertEquals("series_s9", next.parsedMeta!!.catalogId)
+        assertEquals("Lies", next.parsedMeta!!.episodeTitle)
+
+        // The last episode finishes both rows.
+        val last = episode.copy(episode = ep4, fileId = "ef-6")
+        val season = MediaItem(id = "sea2", name = "Season 2")
+        repo.saved.clear()
+        DefaultProgressReporter(repo, { true }, this, FakeSeriesRepository(listOf(season to listOf(ep3, ep4)))).markCompleted(last, 2_400_000)
+        assertEquals(listOf("ef-6", "s9"), repo.saved.map { it.mediaId })
         repo.saved.forEach { assertTrue(it.completed); assertEquals(2400.0, it.progress, 0.001) }
+
+        // What follows could not be looked up: the show is not called finished.
+        repo.saved.clear()
+        reporter.markCompleted(last, 2_400_000)
+        assertEquals(listOf("ef-6"), repo.saved.map { it.mediaId })
+    }
+
+    @Test
+    fun `an episode finished before says so while it plays again`() = runTest {
+        val repo = FakeUserRepository()
+        val reporter = DefaultProgressReporter(repo, { true }, this)
+        reporter.markCompleted(episode, 2_400_000)
+        repo.saved.clear()
+        reporter.flush(episode, 600_000, 2_400_000)
+        repo.saved.forEach { assertEquals(true, it.parsedMeta!!.watched); assertFalse(it.completed) }
     }
 
     @Test

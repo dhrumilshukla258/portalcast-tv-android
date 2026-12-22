@@ -846,6 +846,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (s.isLive) return
         trackKeptSubtitle(dur)
         if (player.isPlaying) reporter.onProgress(s, pos, dur)
+        // Rewound after its end and playing: it is in progress again and can be finished once more.
+        if (dur > 0 && completed && player.isPlaying && pos.toDouble() / dur < DefaultProgressReporter.COMPLETION_FRACTION) completed = false
         if (dur > 0 && !completed && pos.toDouble() / dur >= DefaultProgressReporter.COMPLETION_FRACTION) {
             completed = true
             viewModelScope.launch { reporter.markCompleted(s, dur) }

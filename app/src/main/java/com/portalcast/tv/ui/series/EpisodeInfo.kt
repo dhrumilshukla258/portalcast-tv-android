@@ -110,12 +110,19 @@ object EpisodeInfo {
      * Never the first number in the name: "24", "9-1-1", "The 100" and "1883" are show names.
      * The same order as the web app (src/utils/seasonNumber.ts).
      */
-    fun seasonNumber(season: MediaItem, index: Int): Int {
+    fun seasonNumber(season: MediaItem, index: Int): Int = seasonNumberOrNull(season) ?: (index + 1)
+
+    /**
+     * The season's real number, or null when nothing says it. For movie-link's `series`, which
+     * is left out rather than guessed (the web app sends no `series` either when it has no number).
+     * Cases: shared-cases/season-number.json.
+     */
+    fun seasonNumberOrNull(season: MediaItem): Int? {
         season.seasonNumber?.takeIf { it in 0..999 }?.let { return it }
         season.number?.takeIf { it > 0 }?.let { return it }
         SEASON_IN_NAME.find(season.displayTitle)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
         SEASON_SHORT.find(season.displayTitle)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
-        return index + 1
+        return null
     }
 
     /** "Season 5" for tabs (portals send "Season 5. Kim's Convenience : Season 05"); season 0 is "Specials". */

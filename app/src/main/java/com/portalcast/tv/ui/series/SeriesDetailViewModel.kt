@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.portalcast.tv.data.model.MediaItem
 import com.portalcast.tv.data.model.ProgressRecord
 import com.portalcast.tv.data.repo.SeriesRepository
+import com.portalcast.tv.data.repo.ShowProgress
 import com.portalcast.tv.data.repo.UserRepository
 import com.portalcast.tv.playback.PlaybackHolder
 import com.portalcast.tv.playback.PlaybackSession
@@ -231,7 +232,7 @@ class SeriesDetailViewModel(
             val series = if (s.series.displayTitle.isBlank()) {
                 s.series.copy(title = row?.parsedMeta?.title, screenshotUri = s.series.screenshotUri ?: row?.parsedMeta?.screenshot_uri?.takeIf { it.isNotBlank() })
             } else s.series
-            s.copy(series = series, fractions = SeriesProgress.episodeFractions(rows, seriesId), continueRow = row).withContinueEpisode()
+            s.copy(series = series, fractions = SeriesProgress.episodeFractions(rows), continueRow = row).withContinueEpisode()
         }
     }
 
@@ -247,11 +248,11 @@ class SeriesDetailViewModel(
                 onSuccess = { file ->
                     val idx = s.selectedSeasonIndex
                     val season = s.seasons.getOrNull(idx)
-                    val siblings = s.episodes.items.map { it.withSeason(season, idx) }
+                    val siblings = s.episodes.items.map { it.withSeason(season) }
                     val fileId = file.id.ifBlank { episode.id }
                     PlaybackHolder.start(
                         PlaybackSession.Episode(
-                            s.series, seasonId, episode.withSeason(season, idx), fileId, siblings, effectiveCategory,
+                            s.series, seasonId, episode.withSeason(season), fileId, siblings, effectiveCategory,
                             seasonNumber = season?.let { EpisodeInfo.seasonNumber(it, idx) },
                         ),
                         null,
@@ -264,7 +265,7 @@ class SeriesDetailViewModel(
         }
     }
 
-    /** Play the episode in [State.continueRow] from its saved position. */
+    /** Play the episode in [State.continueRow]: from its saved position, the next one from the start. */
     fun resumeContinue(onReady: () -> Unit) {
         val s = _state.value
         val row = s.continueRow ?: return
@@ -277,18 +278,21 @@ class SeriesDetailViewModel(
             val season = s.seasons.getOrNull(idx)
             val loaded = if (seasonId == s.selectedSeasonId && s.episodes.hasLoaded) s.episodes.items
             else repo.episodes(seriesId, seasonId, 1, effectiveCategory).getOrNull()?.data.orEmpty()
-            val episodes = loaded.map { it.withSeason(season, idx) }
+            val episodes = loaded.map { it.withSeason(season) }
             val match = SeriesProgress.findEpisode(meta, episodes)
-            val fileId = listOfNotNull(meta?.playbackFileId, meta?.id, match?.id, row.mediaId.takeIf { it != seriesId })
+            val pointed = listOfNotNull(meta?.playbackFileId, meta?.id, match?.id, row.mediaId.takeIf { it != seriesId })
                 .firstOrNull { it.isNotBlank() }
-            if (fileId == null) {
+            if (pointed == null) {
                 _state.update { it.copy(starting = false, playError = "Couldn't find the episode to resume.") }
                 return@launch
             }
+            // The next episode, not started: the row has the episode's id, its file is looked up.
+            val fileId = if (!ShowProgress.isNotStarted(row)) pointed
+            else repo.resolveEpisodeFile(seriesId, seasonId, match?.id ?: pointed).getOrNull()?.id?.takeIf { it.isNotBlank() } ?: pointed
             val episode = match ?: MediaItem(
-                id = fileId,
+                id = meta?.episodeCardId?.takeIf { it.isNotBlank() } ?: fileId,
                 title = meta?.episodeTitle,
-                seriesNumber = meta?.series_number ?: SeriesProgress.seasonNumber(season, idx.coerceAtLeast(0)),
+                seriesNumber = meta?.series_number ?: season?.let { EpisodeInfo.seasonNumberOrNull(it) },
                 isEpisode = true,
             )
             // Without a match, siblings would point "next" at the first episode; keep it alone.
@@ -309,8 +313,8 @@ class SeriesDetailViewModel(
     }
 
     /** Episodes need a season number for movie-link's `series` param; fill it from the season. */
-    private fun MediaItem.withSeason(season: MediaItem?, index: Int): MediaItem =
-        if (seriesNumber != null) this else copy(seriesNumber = SeriesProgress.seasonNumber(season, index.coerceAtLeast(0)))
+    private fun MediaItem.withSeason(season: MediaItem?): MediaItem =
+        if (seriesNumber != null || season == null) this else copy(seriesNumber = EpisodeInfo.seasonNumberOrNull(season))
 
     companion object {
         const val MAX_EPISODE_PAGES = 15

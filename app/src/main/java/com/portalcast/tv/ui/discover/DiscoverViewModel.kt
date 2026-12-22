@@ -287,13 +287,13 @@ class DiscoverViewModel(
     }
 
     /**
-     * Long-press > Remove on a Continue Watching card: the card goes at once, the progress
-     * row is deleted on the server; on failure the row list is reloaded so the card returns.
+     * Long-press > Remove on a Continue Watching card: the card goes at once, its progress
+     * rows are deleted on the server; on failure the row list is reloaded so the card returns.
      */
     fun removeContinue(entry: ContinueEntry) {
         _state.update { st -> st.copy(continueWatching = st.continueWatching.filterNot { it.key == entry.key }) }
         viewModelScope.launch {
-            if (user.deleteProgress(entry.key).isFailure) loadContinueWatching()
+            if (user.removeFromContinue(entry.key).isFailure) loadContinueWatching()
         }
     }
 

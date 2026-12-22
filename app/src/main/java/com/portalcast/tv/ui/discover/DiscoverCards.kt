@@ -2,6 +2,7 @@
 
 package com.portalcast.tv.ui.discover
 
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.ui.components.rememberOriginTracker
 import com.portalcast.tv.ui.components.trackOrigin
 import com.portalcast.tv.ui.components.dimWhenIptvOffline
@@ -424,7 +425,7 @@ internal fun VariantPickerDialog(
                         Text(meta, style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
                     }
                     Text(
-                        "Available in ${variants.size} versions. Pick one:",
+                        Copy.Discover.availableVersions(variants.size),
                         style = MaterialTheme.typography.bodyMedium,
                         color = AppColors.TextMuted,
                         modifier = Modifier.padding(top = 10.dp, bottom = 12.dp),

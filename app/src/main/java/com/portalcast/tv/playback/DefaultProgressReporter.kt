@@ -1,13 +1,20 @@
 package com.portalcast.tv.playback
 
+import com.portalcast.tv.data.model.MediaItem
 import com.portalcast.tv.data.model.ProgressMeta
 import com.portalcast.tv.data.model.ProgressRecord
+import com.portalcast.tv.data.repo.SeriesRepository
+import com.portalcast.tv.data.repo.ShowProgress
 import com.portalcast.tv.data.repo.UserRepository
 import com.portalcast.tv.data.store.SessionStore
+import com.portalcast.tv.ui.components.PagedList
+import com.portalcast.tv.ui.series.SeriesDetailViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -18,7 +25,9 @@ import kotlin.math.roundToInt
  * - skipped when position ≤ 2 s, no duration, or ≥ 90 %;
  * - movies: one row keyed by the movie id; episodes: two rows (episode file id and
  *   series id) with identical `meta`;
- * - [markCompleted] writes `completed = true, progress = duration`;
+ * - [markCompleted] writes `completed = true, progress = duration`; for an episode under its file's
+ *   id, and the series row then points at the next one, not started ([NextEpisode]), or is
+ *   completed after the last. How the rows are read: [ShowProgress];
  * - [resumePositionMs] = saved progress when > 2 s and not completed;
  * - never anything for live TV.
  *
@@ -29,13 +38,16 @@ class DefaultProgressReporter(
     private val users: UserRepository,
     private val hasSession: () -> Boolean,
     private val scope: CoroutineScope,
+    /** For what follows an episode when the session's siblings do not say. */
+    private val series: SeriesRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ProgressReporter {
 
-    constructor(users: UserRepository, sessionStore: SessionStore) : this(
+    constructor(users: UserRepository, sessionStore: SessionStore, series: SeriesRepository) : this(
         users = users,
         hasSession = { sessionStore.session.value != null },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        series = series,
     )
 
     private val lock = Any()
@@ -91,9 +103,74 @@ class DefaultProgressReporter(
         if (session is PlaybackSession.Live || !hasSession()) return
         val durationSec = durationMs.coerceAtLeast(0L) / 1000.0
         val meta = buildMeta(session, positionMs = durationMs, durationMs = durationMs) ?: return
-        for (id in rowIds(session)) {
-            users.saveProgress(ProgressRecord(mediaId = id, progress = durationSec, completed = true, meta = meta.toJson()))
+        fun finished(id: String) = ProgressRecord(mediaId = id, progress = durationSec, completed = true, meta = meta.toJson())
+        if (session !is PlaybackSession.Episode) {
+            for (id in rowIds(session)) users.saveProgress(finished(id))
+            return
         }
+        // Not cut off half-way when the player closes right after the end.
+        withContext(NonCancellable) {
+            val states = users.progress().getOrNull()?.let { ShowProgress.episodeStates(it) }.orEmpty()
+            watchedFile = session.fileId to true
+            if (session.fileId != session.series.id) users.saveProgress(finished(session.fileId))
+            val category = session.category ?: session.series.categoryId
+            val next = NextEpisode.find(
+                episodeId = session.episode.id,
+                seasonId = session.seasonId,
+                loaded = session.siblings,
+                watched = { states[it]?.watched == true },
+                seasons = { series?.seasons(session.series.id, category)?.getOrNull() },
+                episodes = { seasonEpisodes(session.series.id, it, category) },
+            )
+            when (next) {
+                // The series row stays as it is; its episode is finished, so it makes no card.
+                is NextEpisode.Unknown -> Unit
+                is NextEpisode.None -> users.saveProgress(finished(session.series.id))
+                is NextEpisode.Found -> users.saveProgress(
+                    ProgressRecord(mediaId = session.series.id, progress = 0.0, completed = false, meta = notStarted(meta, next).toJson()),
+                )
+            }
+        }
+    }
+
+    /** The series row's meta at the next episode, not started. */
+    private fun notStarted(meta: ProgressMeta, next: NextEpisode.Found): ProgressMeta = meta.copy(
+        id = next.episode.id,
+        playbackFileId = next.episode.id,
+        itemId = next.episode.id,
+        episodeCardId = next.episode.id,
+        seasonId = next.seasonId,
+        currentTime = 0.0,
+        duration = 0.0,
+        progressPercent = 0,
+        timestamp = clock(),
+        episodeTitle = titleOf(next.episode),
+        series_number = next.episode.seriesNumber,
+    )
+
+    private fun titleOf(episode: MediaItem): String =
+        episode.displayTitle.ifBlank { episode.episodeNum?.let { "Episode $it" } ?: "" }
+
+    /** All of a season's episodes; null when a page did not load. */
+    private suspend fun seasonEpisodes(seriesId: String, seasonId: String, category: String?): List<MediaItem>? {
+        val repo = series ?: return null
+        var list = PagedList<MediaItem>()
+        while (!list.endReached && list.nextPage <= SeriesDetailViewModel.MAX_EPISODE_PAGES) {
+            val page = repo.episodes(seriesId, seasonId, list.nextPage, category).getOrNull() ?: return null
+            list = list.append(page) { ep -> ep.id.ifBlank { ep.displayTitle } }
+        }
+        return list.items
+    }
+
+    /** The playing file, and whether it was finished before (its Watched mark stays while it plays again). */
+    @Volatile private var watchedFile: Pair<String, Boolean>? = null
+
+    private suspend fun wasWatched(fileId: String): Boolean {
+        watchedFile?.takeIf { it.first == fileId }?.let { return it.second }
+        val rows = users.progress().getOrNull() ?: return false
+        val watched = ShowProgress.episodeStates(rows)[fileId]?.watched == true
+        watchedFile = fileId to watched
+        return watched
     }
 
     /** A movie's older row under another id (its file's), kept in step: movie id -> row id. */
@@ -110,7 +187,8 @@ class DefaultProgressReporter(
 
     private suspend fun save(session: PlaybackSession, positionMs: Long, durationMs: Long) {
         if (!hasSession()) return
-        val meta = buildMeta(session, positionMs, durationMs) ?: return
+        val watched = session is PlaybackSession.Episode && wasWatched(session.fileId)
+        val meta = buildMeta(session, positionMs, durationMs)?.copy(watched = if (watched) true else null) ?: return
         val progressSec = positionMs / 1000.0
         for (id in rowIds(session)) {
             users.saveProgress(ProgressRecord(mediaId = id, progress = progressSec, completed = false, meta = meta.toJson()))
@@ -119,8 +197,8 @@ class DefaultProgressReporter(
 
     /**
      * Mirrors the webui's `progressData`: for movies every id is the movie id; for
-     * episodes `id`/`playbackFileId`/`itemId` are the episode file id and `mediaId`
-     * is the series id. A blank title is never written (it renders as "??" on the web).
+     * episodes `id`/`playbackFileId`/`itemId` are the episode file id, `episodeCardId`
+     * the episode's own and `mediaId` the series id. A blank title is never written (it renders as "??" on the web).
      */
     private fun buildMeta(session: PlaybackSession, positionMs: Long, durationMs: Long): ProgressMeta? {
         val currentSec = positionMs.coerceAtLeast(0L) / 1000.0
@@ -154,12 +232,13 @@ class DefaultProgressReporter(
             }
             is PlaybackSession.Episode -> {
                 val title = session.series.displayTitle.takeIf { it.isNotBlank() } ?: return null
-                val episodeTitle = session.episode.displayTitle.ifBlank { session.episode.episodeNum?.let { "Episode $it" } ?: "" }
+                val episodeTitle = titleOf(session.episode)
                 ProgressMeta(
                     id = session.fileId,
                     playbackFileId = session.fileId,
                     mediaId = session.series.id,
                     itemId = session.fileId,
+                    episodeCardId = session.episode.id.ifBlank { session.fileId },
                     seasonId = session.seasonId,
                     categoryId = session.category ?: session.series.categoryId,
                     type = "series",

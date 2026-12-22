@@ -53,10 +53,18 @@ class DefaultStreamResolver(
         )
     }
 
-    private fun resolveLive(session: PlaybackSession.Live): Result<ResolvedStream> {
+    /**
+     * Settings > "Direct live streams": when on, live links ask for `proxy=0`, a redirect to the
+     * provider's CDN. The server decides: unless its admin set ALLOW_DIRECT_STREAMS it relays the
+     * stream anyway, so asking is always safe.
+     */
+    var directLive: suspend () -> Boolean = { false }
+
+    private suspend fun resolveLive(session: PlaybackSession.Live): Result<ResolvedStream> {
         val cmd = session.channel.cmd?.trim()?.takeIf { it.isNotEmpty() }
             ?: return Result.failure(ApiError.Malformed("Channel has no stream URL"))
-        val url = ImageUrl.absolute(serverUrl(), cmd) ?: return Result.failure(ApiError.NoServer())
+        val absolute = ImageUrl.absolute(serverUrl(), cmd) ?: return Result.failure(ApiError.NoServer())
+        val url = if (directLive()) asksDirect(absolute) else absolute
         return Result.success(ResolvedStream(url, isHls = true))
     }
 
@@ -97,5 +105,10 @@ class DefaultStreamResolver(
 
         /** `&m3u8=1` on the proxy cmd, or a playlist path, means HLS; anything else is progressive. */
         fun isHlsUrl(cmdOrUrl: String): Boolean = cmdOrUrl.contains("m3u8", ignoreCase = true)
+
+        private val PROXY_ON = Regex("""([?&])proxy=1(?=&|$)""")
+
+        /** The live link with `proxy=1` turned into `proxy=0` (ask for a direct redirect). */
+        fun asksDirect(url: String): String = PROXY_ON.replace(url, "$1proxy=0")
     }
 }
