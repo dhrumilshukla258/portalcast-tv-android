@@ -104,3 +104,8 @@ opens a nested comment, so write `/api/auth/` not `/api/auth/*` in comments.
 ## Brand
 
 Logo, icons, banner and colors come from the shared kit in `../portalcast-webui/brand/` (see its README). The product name is written "PortalCast"; never "PortalcastTV". The Android vectors in `res/drawable/` (`ic_launcher_foreground`, `portalcast_logo`, `portalcast_symbol`) are translations of that kit; update them when the kit changes.
+
+## Where we differ (from ~/.claude/BASELINE.md v1)
+- Kotlin/Gradle, not Rust: the baseline's cargo gate and kiln release profile don't apply. Gate = `assembleRelease testDebugUnitTest` (+ `lintRelease`); release builds are R8-minified, built by `.github/workflows/release.yml` on a `v*` tag (owner only).
+- Installing a passed release build on the owner's TV needs no permission (owner 2026-12-22), but not while the app is playing (installing closes it). Never drive the TV with key presses: the owner tests there. Phone over USB for data checks only when asked.
+- Docs: `docs/*.md` stay as they are until an area is touched, then move to the current-state + history layout.
