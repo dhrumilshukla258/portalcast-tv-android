@@ -53,6 +53,7 @@ build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script 
 # (job 1379 held the worker 25 min). `install` fails at once instead.
 test.host = [
   "${toolchain.android-platform-tools}/adb.exe connect ${device}",
+  "${toolchain.android-platform-tools}/adb.exe -s ${device} get-state",   # fails at once when the TV has not allowed this computer
   "${toolchain.android-platform-tools}/adb.exe install -r app/build/outputs/apk/release/app-release.apk",
 ]
 outputs = ["app/build/outputs/apk/release/app-release.apk"]
