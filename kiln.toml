@@ -13,11 +13,32 @@ android-platform-tools = "37.0.3"  # adb for the install
 portalcast-maven = "2"             # = gradle/verification-metadata.xml at the pinned commit
 
 [platform.android-tv]
+needs = ["android-tv"]             # the RTX worker (the one with the release key)
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle testDebugUnitTest lintRelease assembleRelease"
+outputs = ["app/build/outputs/apk/release/app-release.apk"]
+# Release signing: the keystore and passwords live only on the RTX worker (never in git or
+# kilnd); kiln gives them to jobs the portalcast token submitted. Values are scrubbed from logs.
+secrets = ["PORTALCAST_KEYSTORE_PASSWORD", "PORTALCAST_KEY_ALIAS", "PORTALCAST_KEY_PASSWORD"]
+secret_files = ["PORTALCAST_KEYSTORE"]
+# One-off (admin cmd job): the debug-signed app must go once before the release-signed one.
+commands = ["${toolchain.android-platform-tools}/adb.exe uninstall com.portalcast.tv"]
+
+[platform.android-tv.env]
+JAVA_HOME = "${toolchain.jdk}"
+ANDROID_HOME = "${toolchain.android-sdk}"
+ANDROID_SDK_ROOT = "${toolchain.android-sdk}"
+KILN_MAVEN = "${toolchain.portalcast-maven}"
+GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
+GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
+
+# Build, then install on the TV. Installing closes the app: submit it only when it is not playing.
+[platform.android-tv-install]
 needs = ["android-tv"]             # the RTX worker with the TV attached
 build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle testDebugUnitTest lintRelease assembleRelease"
+# No `adb wait-for-device`: it waits for ever on a TV that has not allowed this computer
+# (job 1379 held the worker 25 min). `install` fails at once instead.
 test.host = [
   "${toolchain.android-platform-tools}/adb.exe connect ${device}",
-  "${toolchain.android-platform-tools}/adb.exe wait-for-device",
   "${toolchain.android-platform-tools}/adb.exe install -r app/build/outputs/apk/release/app-release.apk",
 ]
 outputs = ["app/build/outputs/apk/release/app-release.apk"]
@@ -28,7 +49,7 @@ secret_files = ["PORTALCAST_KEYSTORE"]
 # One-off (admin cmd job): the debug-signed app must go once before the release-signed one.
 commands = ["${toolchain.android-platform-tools}/adb.exe uninstall com.portalcast.tv"]
 
-[platform.android-tv.env]
+[platform.android-tv-install.env]
 JAVA_HOME = "${toolchain.jdk}"
 ANDROID_HOME = "${toolchain.android-sdk}"
 ANDROID_SDK_ROOT = "${toolchain.android-sdk}"
