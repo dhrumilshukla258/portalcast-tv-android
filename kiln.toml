@@ -32,11 +32,11 @@ KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
 
-# Day to day: compile what changed, and run the unit and screen tests whose code changed since they last passed
-# (kiln/changed.gradle); no R8, no lint, no release APK. android-tv runs every test.
+# Day to day: compiles what changed (kiln/kept.gradle) and runs every unit and screen test: all 58 classes take about
+# 30 s, so none is left out. No R8, no lint, no release APK: `android-tv` does those before a release.
 [platform.android-tv-check]
 needs = ["android-tv"]
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/changed.gradle --init-script kiln/times.gradle testDebugUnitTest"
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/times.gradle testDebugUnitTest"
 outputs = []
 
 [platform.android-tv-check.env]
@@ -45,7 +45,7 @@ ANDROID_HOME = "${toolchain.android-sdk}"
 ANDROID_SDK_ROOT = "${toolchain.android-sdk}"
 KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
-KILN_KEPT = "${cache}"             # what is built and which tests passed, too: kiln empties the checkout
+KILN_KEPT = "${cache}"             # what is built, too: kiln empties the checkout
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false -Dorg.gradle.projectcachedir=${cache}/project"
 
 # Build the release APK, then install it on the TV: no tests and no lint, `android-tv-check` ran them for the same
