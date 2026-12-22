@@ -31,6 +31,20 @@ KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
 
+# Day to day: compile and run the unit tests, nothing else (no R8, no lint, no release APK).
+[platform.android-tv-check]
+needs = ["android-tv"]
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle testDebugUnitTest"
+outputs = []
+
+[platform.android-tv-check.env]
+JAVA_HOME = "${toolchain.jdk}"
+ANDROID_HOME = "${toolchain.android-sdk}"
+ANDROID_SDK_ROOT = "${toolchain.android-sdk}"
+KILN_MAVEN = "${toolchain.portalcast-maven}"
+GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
+GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
+
 # Build, then install on the TV. Installing closes the app: submit it only when it is not playing.
 [platform.android-tv-install]
 needs = ["android-tv"]             # the RTX worker with the TV attached
