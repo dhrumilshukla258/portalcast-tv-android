@@ -26,7 +26,8 @@ import com.portalcast.tv.data.repo.UserRepository
 import com.portalcast.tv.data.repo.VodRepository
 import com.portalcast.tv.data.store.LocalPrefs
 import com.portalcast.tv.data.store.SessionStore
-import com.portalcast.tv.data.repo.UnsentProgress
+import com.portalcast.tv.data.net.ServerClock
+import com.portalcast.tv.data.store.UnsentProgress
 import com.portalcast.tv.playback.DefaultProgressReporter
 import com.portalcast.tv.playback.DefaultStreamResolver
 import com.portalcast.tv.playback.ProgressReporter
@@ -102,6 +103,7 @@ class AppContainer(app: Application) {
             val response = chain.proceed(chain.request())
             response.header("X-IPTV")?.let { IptvStatus.report(it) }
             AnswerVersions.report(response)
+            ServerClock.report(response)
             response
         }
         // Catalog reads carry the server's answer version (v=): cached for a year at that address.
@@ -135,7 +137,8 @@ class AppContainer(app: Application) {
         .build()
         .create()
 
-    val authRepository: AuthRepository = DefaultAuthRepository(api, sessionStore)
+    private val defaultAuthRepository = DefaultAuthRepository(api, sessionStore)
+    val authRepository: AuthRepository = defaultAuthRepository
     private val defaultUserRepository = DefaultUserRepository(api, sessionStore)
     val userRepository: UserRepository = defaultUserRepository
     val liveRepository: LiveRepository = DefaultLiveRepository(api, userRepository, sessionStore, disk = pageStore)
@@ -153,8 +156,13 @@ class AppContainer(app: Application) {
     /** Contract 6.2 progress rows: 30 s cadence, two rows per episode, never for live. */
     /** The viewer's theme: this TV's last one, then the account's (ui/theme/ThemeSync.kt). */
     val themeSync = com.portalcast.tv.ui.theme.ThemeSync(localPrefs, authRepository, userRepository)
+    private val unsentProgress = UnsentProgress(File(app.filesDir, "unsent-progress"), appScope) {
+        sessionStore.session.value?.user?.id?.let { "$it@${sessionStore.serverUrl.value}" }
+    }
     val progressReporter: ProgressReporter =
-        DefaultProgressReporter(userRepository, sessionStore, seriesRepository, UnsentProgress(pageStore)).also { r ->
+        DefaultProgressReporter(userRepository, sessionStore, seriesRepository, unsentProgress).also { r ->
+            // Nothing on its way may be kept again after this.
+            defaultAuthRepository.onSignOut = { r.outbox.forget(); unsentProgress.clear() }
             defaultUserRepository.beforeRemoval = r.outbox::settle
             // Each viewer's own: what the last run could not store goes out at their next start.
             appScope.launch {

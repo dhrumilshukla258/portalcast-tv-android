@@ -283,12 +283,12 @@ object ShowProgress {
     }
 
     /**
-     * What to send for a row this device could not store when it was written: the row itself, or, when
+     * What to send for a row this device could not store at [at] (server time): the row itself, or, when
      * another device wrote a newer one since, that one with this one's marks; null when it has them.
      */
-    fun keptRow(kept: ProgressRecord, stored: List<ProgressRecord>): ProgressRecord? {
+    fun keptRow(kept: ProgressRecord, at: Long, stored: List<ProgressRecord>): ProgressRecord? {
         val now = stored.map { Row(it) }.firstOrNull { it.record.mediaId == kept.mediaId && !it.mirrored }
-        if (now == null || now.at <= (Row(kept).meta.timestamp ?: 0L)) return kept
+        if (now == null || now.at <= at) return kept
         val merged = keepMarks(kept, now.record.copy(updatedAt = null, backdropPath = null))
         val marks = Row(merged)
         return merged.takeUnless { marks.meta.watched == now.meta.watched && marks.alsoWatched.size == now.alsoWatched.size }

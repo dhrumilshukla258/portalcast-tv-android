@@ -3,6 +3,7 @@ package com.portalcast.tv.playback
 import com.portalcast.tv.data.model.MediaItem
 import com.portalcast.tv.data.model.ProgressMeta
 import com.portalcast.tv.data.model.ProgressRecord
+import com.portalcast.tv.data.net.ServerClock
 import com.portalcast.tv.data.repo.SeriesRepository
 import com.portalcast.tv.data.repo.ShowProgress
 import com.portalcast.tv.data.repo.UserRepository
@@ -42,6 +43,8 @@ class DefaultProgressReporter(
     /** For what follows an episode when the session's siblings do not say. */
     private val series: SeriesRepository? = null,
     kept: KeptProgress? = null,
+    /** The server's time, when it can differ from [clock]. */
+    serverNow: (() -> Long)? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ProgressReporter {
 
@@ -51,9 +54,10 @@ class DefaultProgressReporter(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         series = series,
         kept = kept,
+        serverNow = ServerClock::now,
     )
 
-    val outbox = ProgressOutbox(users, scope, kept)
+    val outbox = ProgressOutbox(users, scope, kept, serverNow ?: clock)
 
     private val lock = Any()
     private var activeKey: String? = null
@@ -99,8 +103,11 @@ class DefaultProgressReporter(
         return p
     }
 
-    private fun current(session: PlaybackSession): Playback =
-        playback?.takeIf { it.key == sessionKey(session) } ?: start(session, chosen = true)
+    /** [session]'s playback; null when another one runs. One that nobody announced starts here. */
+    private fun current(session: PlaybackSession): Playback? {
+        val p = playback ?: return start(session, chosen = true)
+        return p.takeIf { it.key == sessionKey(session) }
+    }
 
     override fun positionChosen(session: PlaybackSession) {
         if (session !is PlaybackSession.Live && hasSession()) start(session, chosen = true)
@@ -143,7 +150,8 @@ class DefaultProgressReporter(
     }
 
     override suspend fun flush(session: PlaybackSession, positionMs: Long, durationMs: Long) {
-        if (session is PlaybackSession.Live) return
+        // Late, for a playback that another one followed: that one's place and pace stay as they are.
+        if (session is PlaybackSession.Live || !hasSession() || current(session) == null) return
         synchronized(lock) {
             activeKey = sessionKey(session)
             lastSaveAt = clock()
@@ -159,7 +167,7 @@ class DefaultProgressReporter(
         val meta = buildMeta(session, positionMs = durationMs, durationMs = durationMs) ?: return
         fun row(id: String, completed: Boolean, meta: ProgressMeta) = ProgressRecord(mediaId = id, progress = durationSec, completed = completed, meta = meta.toJson())
         if (session !is PlaybackSession.Episode) {
-            outbox.put(rowIds(session).map { row(it, true, meta) }, sure = true)
+            outbox.put(rowIds(session).map { row(it, true, meta) })
             outbox.stored()
             return
         }
@@ -167,9 +175,9 @@ class DefaultProgressReporter(
         // episode until the next one is looked up.
         val show = session.series.id
         val own = session.fileId == show
-        val also = ShowProgress.alsoWatched(current(session).rows, show) + if (own) listOf(session.fileId, session.episode.id) else emptyList()
+        val also = ShowProgress.alsoWatched(current(session)?.rows.orEmpty(), show) + if (own) listOf(session.fileId, session.episode.id) else emptyList()
         val ended = row(show, false, meta.copy(ended = true, alsoWatched = also.distinct().ifEmpty { null }))
-        outbox.put(if (own) listOf(ended) else listOf(row(session.fileId, true, meta), ended), sure = true)
+        outbox.put(if (own) listOf(ended) else listOf(row(session.fileId, true, meta), ended))
         val since = outbox.turn
         // On the reporter's scope: the player may close now. However long storing it takes; the show
         // stays at this episode until then.
@@ -206,7 +214,7 @@ class DefaultProgressReporter(
         val done = meta.copy(ended = null, watched = null, mirrorOf = null)
         val showRow = if (next is NextEpisode.Found) ProgressRecord(mediaId = show, progress = 0.0, completed = false, meta = notStarted(done, next).toJson())
         else ProgressRecord(mediaId = show, progress = meta.duration?.takeIf { it > 0 } ?: row.progress, completed = true, meta = done.toJson())
-        outbox.put(listOf(showRow), sure = true)
+        outbox.put(listOf(showRow))
         return if (next is NextEpisode.Found) NextLookup.Next(showRow) else NextLookup.Finished
     }
 
@@ -244,18 +252,18 @@ class DefaultProgressReporter(
         val meta = buildMeta(session, positionMs, durationMs) ?: return
         val progressSec = positionMs / 1000.0
         fun row(id: String, meta: ProgressMeta) = ProgressRecord(mediaId = id, progress = progressSec, completed = false, meta = meta.toJson())
-        val p = current(session)
+        val p = current(session) ?: return
         val known = synchronized(lock) {
             if (!p.known || progressSec < p.place) return
             p.place = 0.0
             p.rows
         }
-        if (session !is PlaybackSession.Episode) return outbox.put(rowIds(session).map { row(it, meta) }, sure = false)
+        if (session !is PlaybackSession.Episode) return outbox.put(rowIds(session).map { row(it, meta) })
         val show = row(session.series.id, meta.copy(alsoWatched = ShowProgress.alsoWatched(known, session.series.id).ifEmpty { null }))
         // Finished before: it says so while it is watched again.
         val watched = ShowProgress.episodeStates(known)[session.fileId]?.watched == true
         val file = row(session.fileId, if (watched) meta.copy(watched = true) else meta)
-        outbox.put(if (session.fileId == session.series.id) listOf(show) else listOf(file, show), sure = false)
+        outbox.put(if (session.fileId == session.series.id) listOf(show) else listOf(file, show))
     }
 
     /**

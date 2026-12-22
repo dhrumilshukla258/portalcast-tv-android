@@ -4,6 +4,7 @@ import com.portalcast.tv.data.model.MediaItem
 import com.portalcast.tv.data.model.Preferences
 import com.portalcast.tv.data.model.ProgressMeta
 import com.portalcast.tv.data.model.ProgressRecord
+import com.portalcast.tv.data.net.ApiError
 import com.portalcast.tv.data.net.AppJson
 import com.portalcast.tv.data.repo.FakeSeriesRepository
 import com.portalcast.tv.data.repo.ShowProgress
@@ -12,6 +13,7 @@ import com.portalcast.tv.playback.DefaultProgressReporter
 import com.portalcast.tv.playback.KeptProgress
 import com.portalcast.tv.playback.NextEpisode
 import com.portalcast.tv.playback.PlaybackSession
+import com.portalcast.tv.playback.Unsent
 import com.portalcast.tv.ui.discover.DiscoverViewModel
 import com.portalcast.tv.ui.series.SeriesProgress
 import kotlinx.coroutines.CoroutineScope
@@ -80,6 +82,7 @@ class FinishedEpisodeCasesTest {
         private val test: TestScope,
         /** It does not keep marks by itself. */
         private val oldServer: Boolean,
+        private val clockAheadSec: JsonObject?,
     ) : UserRepository {
         val stored = LinkedHashMap<String, ProgressRecord>()
         /** The rows' clock: the time that passed, and a second for each write. */
@@ -94,12 +97,13 @@ class FinishedEpisodeCasesTest {
         /** One app of this viewer: its reporter, and what it keeps on its device. */
         private inner class App(device: String) : KeptProgress {
             private val rows = kept.getOrPut(device) { mutableListOf() }
+            private val aheadMs = (clockAheadSec?.get(device)?.jsonPrimitive?.long ?: 0L) * 1000
             val job = Job(test.coroutineContext[Job])
-            val reporter = DefaultProgressReporter(this@Viewer, { true }, CoroutineScope(test.coroutineContext + job), show.repository, this) { clock }
-            override suspend fun load(): List<ProgressRecord> = rows.toList()
-            override fun keep(rows: List<ProgressRecord>) { this.rows.clear(); this.rows.addAll(rows) }
+            val reporter = DefaultProgressReporter(this@Viewer, { true }, CoroutineScope(test.coroutineContext + job), show.repository, this, { clock }) { clock + aheadMs }
+            override suspend fun load(): List<Unsent> = rows.toList()
+            override fun keep(rows: List<Unsent>) { this.rows.clear(); this.rows.addAll(rows) }
         }
-        private val kept = HashMap<String, MutableList<ProgressRecord>>()
+        private val kept = HashMap<String, MutableList<Unsent>>()
         private val apps = HashMap<String, App>()
         private fun app(s: JsonObject) = apps.getOrPut(device(s)) { App(device(s)) }
         private fun device(s: JsonObject) = s["device"]?.jsonPrimitive?.content ?: "a"
@@ -122,6 +126,7 @@ class FinishedEpisodeCasesTest {
             if (request("get")) Result.success(rows()) else Result.failure(IOException("no rows"))
         override suspend fun saveProgress(record: ProgressRecord): Result<Unit> {
             if (!request("put")) return Result.failure(IOException("not stored"))
+            fail["status"]?.jsonPrimitive?.int?.let { return Result.failure(if (it == 403) ApiError.Forbidden("") else ApiError.Http(it, "")) }
             if (slow) { slow = false; delay(5) }
             put(record)
             return Result.success(Unit)
@@ -138,7 +143,9 @@ class FinishedEpisodeCasesTest {
             val had = before?.parsedMeta
             var meta = record.meta
             if (before != null && !oldServer) {
-                if (!record.completed && (before.completed || had?.watched == true)) meta = JsonObject(meta + ("watched" to JsonPrimitive(true)))
+                val handedOver = had?.type == "series" && before.progress <= 2 && had.itemId == record.mediaId &&
+                    !had.playbackFileId.isNullOrEmpty() && had.playbackFileId != had.itemId
+                if (!record.completed && (before.completed || had?.watched == true || handedOver)) meta = JsonObject(meta + ("watched" to JsonPrimitive(true)))
                 val also = had?.alsoWatched.orEmpty()
                 if (also.isNotEmpty()) meta = JsonObject(meta + ("alsoWatched" to JsonArray((also + record.parsedMeta?.alsoWatched.orEmpty()).distinct().map { JsonPrimitive(it) })))
             }
@@ -196,6 +203,18 @@ class FinishedEpisodeCasesTest {
                 "on" -> save()
                 "finish" -> app.reporter.markCompleted(session(ep!!), durationMs)
                 "restart" -> app.reporter.outbox.resume()
+                "expired" -> app.reporter.outbox.forget()
+                // As AppContainer's onSignOut.
+                "signOut" -> { app.reporter.outbox.forget(); app.keep(emptyList()) }
+                "notWatched" -> {
+                    // DELETE /api/user/watched/<id> (mark_not_watched).
+                    val id = "series_${show.id}"
+                    stored.remove("watched:$id")
+                    stored.values.removeAll { r ->
+                        val meta = r.parsedMeta
+                        (meta?.catalogId ?: "series_${r.mediaId}") == id || (meta?.type == "series" && meta.mediaId == show.id)
+                    }
+                }
                 "old" -> putAll(
                     file.getValue("oldRows").jsonObject.getValue(s.text("rows")).jsonArray,
                     ep, s["next"]?.let { show.episode(it.jsonPrimitive.content) },
@@ -245,7 +264,7 @@ class FinishedEpisodeCasesTest {
             for (show in file.getValue("shows").jsonArray.map { Show(it.jsonObject) }) {
                 if (if (only != null) show.id !in only else show.only) continue
                 val name = "${case.text("name")} (${show.title})"
-                val viewer = Viewer(file, show, this, case["oldServer"] != null)
+                val viewer = Viewer(file, show, this, case["oldServer"] != null, case["clockAheadSec"]?.jsonObject)
                 for (s in case.getValue("steps").jsonArray) viewer.step(s.jsonObject)
                 viewer.close()
                 val rows = viewer.rows()

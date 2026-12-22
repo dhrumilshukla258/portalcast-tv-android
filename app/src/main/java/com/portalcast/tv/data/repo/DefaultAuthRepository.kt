@@ -98,9 +98,13 @@ class DefaultAuthRepository(
         return result
     }
 
+    /** Set by AppContainer: the viewer signs out (an expired session is not that); the session is still there. */
+    var onSignOut: () -> Unit = {}
+
     override suspend fun logout() {
         // Revoke the session on the server too; sign-out never waits on or fails because of it.
         sessionStore.session.value?.let { s -> runCatching { api.logout(RefreshRequest(s.refreshToken)).close() } }
+        onSignOut()
         sessionStore.clearSession()
     }
 }

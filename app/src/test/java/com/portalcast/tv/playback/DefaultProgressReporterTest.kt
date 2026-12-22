@@ -176,7 +176,9 @@ class DefaultProgressReporterTest {
         assertEquals("movie_999", repo.saved.single().parsedMeta!!.catalogId)
 
         repo.saved.clear()
-        reporter.flush(PlaybackSession.Movie(MediaItem(id = "movie_55", name = "X"), "f", null), 60_000, hour)
+        val other = PlaybackSession.Movie(MediaItem(id = "movie_55", name = "X"), "f", null)
+        reporter.positionChosen(other)
+        reporter.flush(other, 60_000, hour)
         assertEquals("movie_55", repo.saved.single().parsedMeta!!.catalogId)
     }
 
@@ -257,6 +259,19 @@ class DefaultProgressReporterTest {
         runCurrent()
         assertTrue(repo.saved.last { it.mediaId == "ef-5" }.completed)
         assertEquals("e4", repo.saved.last { it.mediaId == "s9" }.parsedMeta!!.playbackFileId)
+    }
+
+    @Test
+    fun `a late save of the playback before leaves the running one alone`() = runTest {
+        val repo = FakeUserRepository()
+        repo.rows = listOf(ProgressRecord(mediaId = "m1", progress = 1200.0))
+        val reporter = DefaultProgressReporter(repo, { true }, this)
+        reporter.resumePositionMs(episode)
+        assertEquals(1_200_000L, reporter.resumePositionMs(movie))
+        reporter.flush(episode, 600_000, 2_400_000)
+        assertEquals("the episode's playback is over", 0, repo.saved.size)
+        reporter.flush(movie, 1_300_000, hour)
+        assertEquals(listOf("m1"), repo.saved.map { it.mediaId })
     }
 
     @Test

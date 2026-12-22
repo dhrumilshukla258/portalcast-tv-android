@@ -388,10 +388,12 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
   - When the next one cannot be looked up (a list failed, or more than 20 were needed) the show row stays
     `ended`. The show keeps its card; opening the card or the series page looks again. A lookup is
     dropped when something newer of the show was saved meanwhile.
-  - Rows go out one at a time, the newest of each id only, so a save never lands after a finish. What
-    ends an episode or a movie is tried until it is stored (1, 3, 10, then every 30 s) and kept on the
-    device (50 rows, per viewer, gone at sign-out); the next start sends it, or only its marks when the
-    server's row is newer.
+  - Rows go out one at a time, the newest of each id only, so a save never lands after a finish, and are
+    tried until they are stored (after 1, 3, 10, then every 30 s; only 400, 413 and 422 are refusals).
+    They are kept on the device meanwhile (50 rows, per viewer and server; an expired session keeps
+    them, signing out clears them) and sent at the next start. After a failure or a restart they are
+    first compared with the server's rows by server time (the `Date` header): where another device
+    wrote a newer one, only the marks go out.
   - The rows are read once when a file starts: its position and the marks to send along. Nothing is saved
     for it until its position is known. Playback waits 5 s for it; one that comes later is kept until
     playback has passed it.
