@@ -42,6 +42,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 import java.time.Instant
@@ -259,14 +260,23 @@ class FinishedEpisodeCasesTest {
     fun `a finished episode keeps its mark and the show goes on with the next one`() = runTest {
         val text = SharedCases::class.java.classLoader!!.getResource("shared-cases/finished-episode.json")!!.readText()
         val file = Json.parseToJsonElement(text).jsonObject
+        // Every mismatch of every scenario, told at the end.
+        val wrong = mutableListOf<String>()
         for (case in file.getValue("cases").jsonArray.map { it.jsonObject }) {
             val only = case["shows"]?.jsonArray?.map { it.jsonPrimitive.content }
             for (show in file.getValue("shows").jsonArray.map { Show(it.jsonObject) }) {
                 if (if (only != null) show.id !in only else show.only) continue
                 val name = "${case.text("name")} (${show.title})"
                 val viewer = Viewer(file, show, this, case["oldServer"] != null, case["clockAheadSec"]?.jsonObject)
-                for (s in case.getValue("steps").jsonArray) viewer.step(s.jsonObject)
-                viewer.close()
+                val before = wrong.size
+                fun check(what: String, want: Any?, got: Any?) {
+                    if (want != got) wrong += "$name\n    $what: wanted $want, got $got"
+                }
+                try {
+                    for (s in case.getValue("steps").jsonArray) viewer.step(s.jsonObject)
+                } finally {
+                    viewer.close()
+                }
                 val rows = viewer.rows()
 
                 val cards = ShowProgress.continueRows(rows)
@@ -276,38 +286,40 @@ class FinishedEpisodeCasesTest {
                         ?: show.episode(c.text("episode")).let { if (at > 0) it.file else it.id }
                     id to at
                 }
-                assertEquals("cards: $name", wanted, cards.map { ShowProgress.pointedId(it) to it.progress.toInt() })
+                check("cards", wanted, cards.map { ShowProgress.pointedId(it) to it.progress.toInt() })
                 for ((card, want) in cards.zip(case.getValue("cards").jsonArray.map { it.jsonObject })) {
                     val key = want["episode"]?.jsonPrimitive?.content ?: continue
                     val notStarted = want.getValue("atSec").jsonPrimitive.int == 0
-                    assertEquals("the card's show: $name", show.id, DiscoverViewModel.toContinueEntry(card)!!.target.id)
-                    assertEquals("not started: $name", notStarted, ShowProgress.isNotStarted(card))
-                    assertEquals("next one to be looked up: $name", want["ended"]?.jsonPrimitive?.boolean == true, ShowProgress.isEnded(card))
+                    check("the card's show", show.id, DiscoverViewModel.toContinueEntry(card)!!.target.id)
+                    check("not started", notStarted, ShowProgress.isNotStarted(card))
+                    check("next one to be looked up", want["ended"]?.jsonPrimitive?.boolean == true, ShowProgress.isEnded(card))
                     // A next episode is played from its file's own row.
-                    if (notStarted) assertEquals("plays at: $name", want["playsAtSec"]?.jsonPrimitive?.int ?: 0, ShowProgress.savedPosition(rows, show.episode(key).file).toInt())
+                    if (notStarted) check("plays at", want["playsAtSec"]?.jsonPrimitive?.int ?: 0, ShowProgress.savedPosition(rows, show.episode(key).file).toInt())
                 }
                 case["positions"]?.jsonObject?.forEach { (key, sec) ->
-                    assertEquals("position of $key: $name", sec.jsonPrimitive.int, ShowProgress.savedPosition(rows, show.episode(key).file).toInt())
+                    check("position of $key", sec.jsonPrimitive.int, ShowProgress.savedPosition(rows, show.episode(key).file).toInt())
                 }
 
                 val byFile = case["byFile"]?.jsonPrimitive?.boolean == true
                 val fractions = SeriesProgress.episodeFractions(rows)
                 val watched = show.episodes.filter { fractions[if (byFile) it.file else it.id] == 1f }.map { it.key }.toSet()
-                assertEquals("watched: $name", case.getValue("watched").jsonArray.map { it.jsonPrimitive.content }.toSet(), watched)
+                check("watched", case.getValue("watched").jsonArray.map { it.jsonPrimitive.content }.toSet(), watched)
 
                 val offered = SeriesProgress.findEpisode(SeriesProgress.continueRow(rows, show.id)?.takeIf { !ShowProgress.isEnded(it) }?.parsedMeta, show.episodes.map { it.item })
                 val wantedOffer = case.getValue("offered").takeIf { it !is JsonNull }?.let { show.episode(it.jsonPrimitive.content).id }
-                assertEquals("offered: $name", wantedOffer, offered?.id)
+                check("offered", wantedOffer, offered?.id)
 
                 case["rows"]?.let { want ->
                     val filled = Json.parseToJsonElement(viewer.fill(want.toString())).jsonArray.map { r ->
                         val (id, completed, pointed) = r.jsonArray.map { it.jsonPrimitive }
                         Triple(id.content, completed.boolean, pointed.content)
                     }
-                    assertEquals("rows: $name", filled.toSet(), viewer.stored.values.map { Triple(it.mediaId, it.completed, ShowProgress.pointedId(it)) }.toSet())
+                    check("rows", filled.toSet(), viewer.stored.values.map { Triple(it.mediaId, it.completed, ShowProgress.pointedId(it)) }.toSet())
                 }
+                if (wrong.size > before) wrong += "    stored rows:\n" + viewer.stored.values.joinToString("\n") { "      ${it.mediaId} at ${it.updatedAt}: ${it.progress} s, completed ${it.completed}, ${it.meta}" }
             }
         }
+        if (wrong.isNotEmpty()) fail("\n" + wrong.joinToString("\n"))
     }
 
     @Test
