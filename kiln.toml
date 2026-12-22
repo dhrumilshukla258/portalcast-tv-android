@@ -55,7 +55,7 @@ build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script 
 test.host = [
   "${toolchain.android-platform-tools}/adb.exe connect ${device}",
   "${toolchain.android-platform-tools}/adb.exe -s ${device} get-state",   # fails at once when the TV has not allowed this computer
-  "${toolchain.android-platform-tools}/adb.exe -s ${device} shell '! dumpsys activity activities | grep ResumedActivity | grep -q com.portalcast.tv'",   # the app is open: somebody may be watching, so not now
+  "${toolchain.android-platform-tools}/adb.exe -s ${device} shell ! dumpsys activity activities | grep ResumedActivity | grep -q com.portalcast.tv",   # the app is open: somebody may be watching, so not now
   "${toolchain.android-platform-tools}/adb.exe install -r app/build/outputs/apk/release/app-release.apk",
 ]
 outputs = ["app/build/outputs/apk/release/app-release.apk"]
