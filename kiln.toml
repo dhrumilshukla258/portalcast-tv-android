@@ -15,7 +15,7 @@ portalcast-maven = "2"             # = gradle/verification-metadata.xml at the p
 # Before a release: every test, lint, and the APK as it is shipped.
 [platform.android-tv]
 needs = ["android-tv"]             # the RTX worker (the one with the release key)
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle testDebugUnitTest lintRelease assembleRelease"
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/times.gradle testDebugUnitTest lintRelease assembleRelease"
 outputs = ["app/build/outputs/apk/release/app-release.apk"]
 # Release signing: the keystore and passwords live only on the RTX worker (never in git or
 # kilnd); kiln gives them to jobs the portalcast token submitted. Values are scrubbed from logs.
@@ -36,7 +36,7 @@ GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
 # (kiln/changed.gradle); no R8, no lint, no release APK. android-tv runs every test.
 [platform.android-tv-check]
 needs = ["android-tv"]
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle --init-script kiln/changed.gradle testDebugUnitTest"
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/changed.gradle --init-script kiln/times.gradle testDebugUnitTest"
 outputs = []
 
 [platform.android-tv-check.env]
@@ -49,10 +49,12 @@ KILN_KEPT = "${cache}"             # what is built and which tests passed, too: 
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false -Dorg.gradle.projectcachedir=${cache}/project"
 
 # Build the release APK, then install it on the TV: no tests and no lint, `android-tv-check` ran them for the same
-# commit (submit this only after it passed). Installing closes the app: only when it is not playing.
+# commit (submit this only after it passed); `android-tv` does the full lint before a release. It builds on what the last
+# one built (kiln/kept.gradle); R8 still takes the whole app each time.
+# Installing closes the app: only when it is not playing.
 [platform.android-tv-install]
 needs = ["android-tv"]             # the RTX worker with the TV attached
-build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --build-cache --init-script kiln/offline.gradle assembleRelease"
+build = "${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/times.gradle assembleRelease -x lintVitalRelease"
 # No `adb wait-for-device`: it waits for ever on a TV that has not allowed this computer
 # (job 1379 held the worker 25 min). `install` fails at once instead.
 test.host = [
@@ -75,4 +77,5 @@ ANDROID_HOME = "${toolchain.android-sdk}"
 ANDROID_SDK_ROOT = "${toolchain.android-sdk}"
 KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
-GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
+KILN_KEPT = "${cache}"             # what is built, too: kiln empties the checkout
+GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false -Dorg.gradle.projectcachedir=${cache}/project"

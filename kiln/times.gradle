@@ -1,0 +1,68 @@
+// Where a build's time and writes go, at the end of the job's log: the ten longest tasks, how many had nothing to do, and
+// what each folder of Gradle's own home got. An init script; it changes nothing.
+import groovy.transform.CompileStatic
+import java.lang.management.ManagementFactory
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.ConcurrentHashMap
+
+/** Bytes in files written since a time, by the name `group` gives a file. */
+@CompileStatic
+class Written extends SimpleFileVisitor<Path> {
+    final long since
+    final Closure group
+    final Map<String, Long> sums = [:]
+    Written(long since, Closure group) { this.since = since; this.group = group }
+
+    static Map<String, Long> under(File root, long since, Closure group) {
+        def visitor = new Written(since, group)
+        if (root.exists()) Files.walkFileTree(root.toPath(), visitor)
+        visitor.sums
+    }
+    @Override FileVisitResult visitFile(Path file, BasicFileAttributes a) {
+        if (a.lastModifiedTime().toMillis() >= since) {
+            def name = group.call(file) as String
+            sums.put(name, (sums.get(name) ?: 0L) + a.size())
+        }
+        FileVisitResult.CONTINUE
+    }
+    @Override FileVisitResult visitFileFailed(Path file, IOException e) { FileVisitResult.CONTINUE }
+
+    static long memory(boolean free) {
+        def os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean()
+        free ? os.getFreePhysicalMemorySize() : os.getTotalPhysicalMemorySize()
+    }
+}
+
+def begin = System.currentTimeMillis()
+def started = new ConcurrentHashMap<String, Long>()
+def rows = Collections.synchronizedList([])
+
+def mb = { long bytes -> String.format(Locale.ROOT, "%.0f MB", bytes / 1048576d) }
+
+gradle.taskGraph.beforeTask { task -> started[task.path] = System.currentTimeMillis() }
+gradle.taskGraph.afterTask { task, state ->
+    def from = started[task.path] ?: System.currentTimeMillis()
+    def ms = System.currentTimeMillis() - from
+    long bytes = 0
+    if (state.executed && !state.skipped && !state.upToDate) {
+        try { task.outputs.files.files.each { f -> bytes += (Written.under(f, from, { "all" }).values().sum() ?: 0L) as long } } catch (Exception ignored) { }
+    }
+    rows.add([path: task.path, ms: ms, bytes: bytes, how: state.skipMessage ?: "done"])
+}
+gradle.buildFinished {
+    try {
+        println "\nTIMES: ${(System.currentTimeMillis() - begin).intdiv(1000)} s, ${Runtime.runtime.availableProcessors()} CPUs, " +
+            "${mb(Written.memory(false))} RAM (${mb(Written.memory(true))} free), heap ${mb(Runtime.runtime.maxMemory())}"
+        println "Tasks: " + rows.countBy { it.how }.collect { k, v -> "$v $k" }.join(", ") + "; they wrote ${mb((rows*.bytes.sum() ?: 0L) as long)}"
+        rows.sort { -it.ms }.take(10).each { println String.format(Locale.ROOT, "  %6.1f s  %8s  %s (%s)", it.ms / 1000d, mb(it.bytes as long), it.path, it.how) }
+        def home = gradle.gradleUserHomeDir.toPath()
+        def own = Written.under(home.toFile(), begin, { Path p -> def r = home.relativize(p); r.subpath(0, Math.min(2, r.nameCount)).toString().replace('\\', '/') })
+        println "Gradle's home got: " + (own.sort { -it.value }.take(6).collect { k, v -> "$k ${mb(v as long)}" }.join(", ") ?: "nothing")
+    } catch (Exception e) {
+        println "TIMES: not measured, $e"
+    }
+}

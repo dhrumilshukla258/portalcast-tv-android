@@ -1,23 +1,15 @@
-// kiln's day-to-day check (kiln.toml, platform android-tv-check), an init script like offline.gradle. It does nothing
-// without KILN_KEPT, a folder that outlives the job.
+// kiln's day-to-day check (kiln.toml, platform android-tv-check), an init script like offline.gradle; kept.gradle has the
+// building. It does nothing without KILN_KEPT, a folder that outlives the job.
 //
-// 1. Building: kiln empties the checkout for every commit. What Gradle builds therefore goes to KILN_KEPT, so it finds its
-//    last results and the Kotlin compiler takes only what changed (with org.gradle.projectcachedir there too).
-// 2. Tests: a test class runs again when anything it reaches has changed since it last passed. That is read from the
-//    compiled classes: a class reaches every class its file names, and what those reach. Screen tests also reach
-//    the resources, and a fixture counts for the classes that have its name in a string (for all, if none has).
+// A test class runs again when anything it reaches has changed since it last passed. That is read from the compiled
+// classes: a class reaches every class its file names, and what those reach. Screen tests also reach the resources,
+// and a fixture counts for the classes that have its name in a string (for all, if none has).
 // What is left out is printed. A round never runs without a test.
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 def kept = System.getenv("KILN_KEPT")
 if (!kept) return
-
-beforeProject { project ->
-    // The lane is in the checkout's name: two lanes must not build into one folder.
-    def lane = project.rootDir.name.contains("@") ? project.rootDir.name.split("@").last() : "main"
-    project.layout.buildDirectory.set(new File(kept, "b/" + lane + "/" + (project == project.rootProject ? "root" : project.name)))
-}
 
 def sha = { Closure feed ->
     def digest = MessageDigest.getInstance("SHA-256")
@@ -104,7 +96,7 @@ allprojects { project ->
                 if (root.directory) root.eachFileRecurse(groovy.io.FileType.FILES) { found.add(it) }
                 found.sort { it.path }
             }
-            ["build.gradle.kts", "../build.gradle.kts", "../gradle.properties", "../gradle/verification-metadata.xml", "../kiln/changed.gradle", "../kiln/offline.gradle"].each {
+            ["build.gradle.kts", "../build.gradle.kts", "../gradle.properties", "../gradle/verification-metadata.xml", "../kiln/changed.gradle", "../kiln/kept.gradle", "../kiln/offline.gradle"].each {
                 if (project.file(it).exists()) common.add(digestOf(project.file(it)))
             }
             def resources = (under("src/main/res") + under("src/main/assets") + [project.file("src/main/AndroidManifest.xml")])

@@ -1,0 +1,26 @@
+// An init script for kiln's quick jobs (kiln.toml: android-tv-check, android-tv-install). It does nothing without
+// KILN_KEPT, a folder that outlives the job.
+//
+// kiln empties the checkout for every commit. What Gradle builds therefore goes to KILN_KEPT, so it finds its last results
+// and the Kotlin compiler takes only what changed (with org.gradle.projectcachedir there too). Gradle's build cache is
+// off in these jobs: it would pack and store every result a second time.
+def kept = System.getenv("KILN_KEPT")
+if (!kept) return
+
+beforeProject { project ->
+    // The lane is in the checkout's name: two lanes must not build into one folder.
+    def lane = project.rootDir.name.contains("@") ? project.rootDir.name.split("@").last() : "main"
+    project.layout.buildDirectory.set(new File(kept, "b/" + lane + "/" + (project == project.rootProject ? "root" : project.name)))
+
+    // kiln takes the APK from the checkout. Part of assembleRelease, so only after it was built without a failure.
+    project.tasks.configureEach { task ->
+        if (task.name != "assembleRelease") return
+        task.doLast {
+            def apk = "outputs/apk/release/app-release.apk"
+            def to = new File(project.projectDir, "build/" + apk)
+            to.parentFile.mkdirs()
+            java.nio.file.Files.copy(project.layout.buildDirectory.get().file(apk).asFile.toPath(), to.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
