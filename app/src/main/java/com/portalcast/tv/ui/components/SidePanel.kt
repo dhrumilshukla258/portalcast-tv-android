@@ -100,7 +100,7 @@ fun BoxScope.SidePanel(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    width: Dp = 468.dp, // 404 for the rows, between 24 and the safe edge (ScreenEdge.kt)
+    width: Dp = 468.dp, // 404 are left for the rows, between 24 and the safe edge (ScreenEdge.kt)
     top: Dp = 0.dp,
     slideIn: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
