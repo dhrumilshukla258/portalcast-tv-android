@@ -96,10 +96,13 @@ class DefaultAuthRepository(
      * refresh token has ended the session by itself (TokenRefresher).
      */
     override suspend fun refreshProfile(): Result<UserDto> {
-        val before = sessionStore.session.value?.accessToken
+        val before = sessionStore.session.value
         val result = apiCall(ApiPaths.PROFILE) { api.profile().toUser() }
+        val now = sessionStore.session.value
+        // Signed out or paired anew meanwhile: the answer is about the old session.
+        if (now == null || before == null || now.refreshIssuedAt != before.refreshIssuedAt) return result
         result.onSuccess { sessionStore.updateUser(it) }
-        if (result.exceptionOrNull() is ApiError.Unauthorized && sessionStore.session.value?.accessToken != before) sessionStore.clearSession()
+        if (result.exceptionOrNull() is ApiError.Unauthorized && now.accessToken != before.accessToken) sessionStore.clearSession()
         return result
     }
 

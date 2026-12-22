@@ -23,6 +23,7 @@ import com.portalcast.tv.playback.PlaybackHolder
 import com.portalcast.tv.playback.PlaybackSession
 import com.portalcast.tv.playback.PlayerFactory
 import com.portalcast.tv.playback.PortalcastLoadErrorPolicy
+import com.portalcast.tv.playback.StreamTries
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -58,6 +59,8 @@ data class PlayerUiState(
     val nextEpisodeLoading: Boolean = false,
     /** A 401/403 is being handled by re-resolving the stream. */
     val reauthorizing: Boolean = false,
+    /** A live stream ended by itself and is opened again in a moment. */
+    val reopening: Boolean = false,
     /** What the decoder is actually playing, e.g. "1080p · 23.976 fps · H.264"; null until known. */
     val videoStats: String? = null,
     /** Downloaded-subtitle line on screen now (app-rendered); null = none. */
@@ -120,9 +123,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var hideOverlayJob: Job? = null
     private var channelSwitchJob: Job? = null
     private var pendingIndex = -1
-    /** Where [session] was asked to start; null: where the account left it. */
+    /** Where [session] was asked to start, or the viewer went since; null: where the account left it. */
     private var startMs: Long? = null
-    private var reResolved = false
+    private val tries = StreamTries()
     private var completed = false
     private var exitFlushed = false
     /** The app is off screen (onAppHidden / onAppShown), since [hiddenAt] (elapsed ms). */
@@ -134,11 +137,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             when (playbackState) {
                 Player.STATE_BUFFERING -> _state.update { if (it.status == PlayerStatus.Loading) it else it.copy(status = PlayerStatus.Buffering) }
                 Player.STATE_READY -> {
-                    reResolved = false
                     _state.update {
                         it.copy(
                             status = if (player.playWhenReady) PlayerStatus.Playing else PlayerStatus.Paused,
-                            error = null, rateLimited = false, reauthorizing = false,
+                            error = null, rateLimited = false, reauthorizing = false, reopening = false,
                         )
                     }
                     scheduleOverlayHide()
@@ -590,7 +592,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         session = newSession
         startMs = resumeFromMs
         completed = false
-        reResolved = false
+        tries.reset()
         exitFlushed = false
         pendingIndex = -1
         channelSwitchJob?.cancel()
@@ -613,6 +615,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             resolved.fold(
                 onSuccess = { stream ->
                     streamUrl = stream.url
+                    tries.opened()
                     player.setMediaItem(factory.mediaItem(stream))
                     if (resume != null && resume > 0) player.seekTo(resume)
                     // Live TV off screen waits for onAppShown to start downloading.
@@ -633,8 +636,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun play() {
-        if (player.playbackState == Player.STATE_IDLE) { retry(); return }
-        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.playbackState == Player.STATE_IDLE || _state.value.reopening) { retry(); return }
+        if (player.playbackState == Player.STATE_ENDED) { player.seekTo(0); startMs = 0L }
         player.play()
         showOverlay()
     }
@@ -671,7 +674,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val s = session ?: return
         val away = android.os.SystemClock.elapsedRealtime() - hiddenAt
         if (s.isLive) {
-            if (_state.value.error != null) { retry(); return }
+            if (_state.value.error != null || _state.value.reopening) { retry(); return }
             player.seekToDefaultPosition()
             player.prepare()
             player.playWhenReady = true
@@ -692,6 +695,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: return
         val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
         player.seekTo(target)
+        startMs = target
         _state.update { it.copy(positionMs = target) }
         showOverlay()
     }
@@ -726,6 +730,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun scrubRelease(): Boolean {
         val target = _state.value.scrubMs ?: return false
         player.seekTo(target)
+        startMs = target
         _state.update { it.copy(scrubMs = null, positionMs = target) }
         showOverlay()
         return true
@@ -782,7 +787,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(nextEpisodeLoading = true) }
         viewModelScope.launch {
             flushAsync()
-            seriesRepository.resolveEpisodeFile(s.series.id, s.seasonId, next.id).fold(
+            val found = seriesRepository.resolveEpisodeFile(s.series.id, s.seasonId, next.id)
+            // The viewer left meanwhile: nothing starts behind them.
+            if (exitFlushed) return@launch
+            found.fold(
                 onSuccess = { file ->
                     val fileId = file.id.ifBlank { next.id }
                     val nextSession = s.copy(episode = next, fileId = fileId)
@@ -801,8 +809,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun retry() {
         val s = session ?: return
         val pos = if (s.isLive) null else player.currentPosition.takeIf { it > 0 } ?: startMs
-        reResolved = false
-        _state.update { it.copy(error = null, status = PlayerStatus.Loading, rateLimited = false) }
+        tries.reset()
+        _state.update { it.copy(error = null, status = PlayerStatus.Loading, rateLimited = false, reopening = false) }
         load(s, pos, forceRefresh = true)
     }
 
@@ -849,6 +857,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val buffered = player.bufferedPosition.coerceAtLeast(0L)
         val nearEnd = s is PlaybackSession.Episode && s.nextEpisode != null && dur > 0 && dur - pos <= nextEpisodeWindowMs(dur)
         _state.update { it.copy(positionMs = pos, durationMs = dur, bufferedMs = buffered, showNextEpisode = nearEnd) }
+        if (player.isPlaying) tries.played(TICK_MS)
         if (s.isLive) return
         trackKeptSubtitle(dur)
         if (player.isPlaying) reporter.onProgress(s, pos, dur)
@@ -864,7 +873,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val s = session ?: return
         _state.update { it.copy(status = PlayerStatus.Ended, overlayVisible = true) }
         when (s) {
-            is PlaybackSession.Live -> load(s, null, forceRefresh = false)
+            is PlaybackSession.Live -> {
+                _state.update { it.copy(status = PlayerStatus.Loading, reopening = true) }
+                loadJob?.cancel()
+                loadJob = viewModelScope.launch {
+                    delay(tries.reopenPauseMs())
+                    load(s, null, forceRefresh = false)
+                }
+            }
             is PlaybackSession.Movie -> viewModelScope.launch { completeThen { _navigateBack.tryEmit(Unit) } }
             is PlaybackSession.Episode -> viewModelScope.launch {
                 completeThen { if (s.nextEpisode != null) playNextEpisode() else _navigateBack.tryEmit(Unit) }
@@ -893,8 +909,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val code = PlayerFactory.httpStatusOf(error)
-        if ((code == 401 || code == 403) && !reResolved) {
-            reResolved = true
+        if ((code == 401 || code == 403) && tries.mayAskAnew()) {
             val pos = player.currentPosition.takeIf { it > 0 } ?: startMs
             val plays = player.playWhenReady || hidden
             _state.update { it.copy(reauthorizing = true, status = PlayerStatus.Loading) }
@@ -924,7 +939,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fail(message: String) {
         channelSwitchJob?.cancel()
-        _state.update { it.copy(error = message, status = PlayerStatus.Paused, overlayVisible = true, reauthorizing = false, pendingChannel = null, nextEpisodeLoading = false) }
+        _state.update { it.copy(error = message, status = PlayerStatus.Paused, overlayVisible = true, reauthorizing = false, reopening = false, pendingChannel = null, nextEpisodeLoading = false) }
     }
 
     private fun messageFor(t: Throwable, httpCode: Int? = null): String = when {

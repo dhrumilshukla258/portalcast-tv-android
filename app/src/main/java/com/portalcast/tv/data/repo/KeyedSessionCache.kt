@@ -27,8 +27,9 @@ internal class KeyedSessionCache<K : Any, V : Any>(
     private val entries = object : LinkedHashMap<K, Entry<V>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, Entry<V>>?): Boolean = size > maxEntries
     }
-    private val inFlight = HashMap<K, CompletableDeferred<Result<V>>>()
-    private val revalidating = HashSet<K>()
+    // By session too: nobody waits for, or gets, another's answer.
+    private val inFlight = HashMap<Pair<String?, K>, CompletableDeferred<Result<V>>>()
+    private val revalidating = HashSet<Pair<String?, K>>()
 
     private fun sessionKey(): String? = session?.session?.value?.let { "${it.user.id}@${it.refreshIssuedAt}" }
 
@@ -41,8 +42,10 @@ internal class KeyedSessionCache<K : Any, V : Any>(
         e.value
     }
 
-    fun put(key: K, value: V) = synchronized(lock) {
-        entries[key] = Entry(sessionKey(), clock(), value)
+    /** An answer for [owner] is dropped when another session has begun since it was asked for. */
+    fun put(key: K, value: V, owner: String? = sessionKey()): Unit = synchronized(lock) {
+        if (owner != sessionKey()) return
+        entries[key] = Entry(owner, clock(), value)
     }
 
     fun clear() = synchronized(lock) { entries.clear() }
@@ -51,31 +54,34 @@ internal class KeyedSessionCache<K : Any, V : Any>(
 
     suspend fun get(key: K, forceRefresh: Boolean = false, load: suspend () -> Result<V>): Result<V> {
         if (!forceRefresh) peek(key)?.let { return Result.success(it) }
+        val owner = sessionKey()
+        val diskOwner = stored?.disk?.owner()
+        val flight = owner to key
         if (!forceRefresh && stored != null) {
             stored.disk.read(stored.namespace, stored.key(key.toString()), stored.serializer)?.let { v ->
-                put(key, v)
+                put(key, v, owner)
                 revalidate(key, load)
                 return Result.success(v)
             }
         }
-        val (deferred, owner) = synchronized(lock) {
-            val existing = inFlight[key]
+        val (deferred, isFirst) = synchronized(lock) {
+            val existing = inFlight[flight]
             if (existing != null && !forceRefresh) existing to false
-            else CompletableDeferred<Result<V>>().also { inFlight[key] = it } to true
+            else CompletableDeferred<Result<V>>().also { inFlight[flight] = it } to true
         }
-        if (!owner) return deferred.await()
+        if (!isFirst) return deferred.await()
         val result = try {
             load()
         } catch (t: Throwable) {
-            synchronized(lock) { if (inFlight[key] === deferred) inFlight.remove(key) }
+            synchronized(lock) { if (inFlight[flight] === deferred) inFlight.remove(flight) }
             deferred.completeExceptionally(t)
             throw t
         }
         synchronized(lock) {
-            result.onSuccess { entries[key] = Entry(sessionKey(), clock(), it) }
-            if (inFlight[key] === deferred) inFlight.remove(key)
+            result.onSuccess { put(key, it, owner) }
+            if (inFlight[flight] === deferred) inFlight.remove(flight)
         }
-        if (stored != null) result.onSuccess { stored.disk.write(stored.namespace, stored.key(key.toString()), stored.serializer, it) }
+        if (stored != null) result.onSuccess { stored.disk.write(stored.namespace, stored.key(key.toString()), stored.serializer, it, diskOwner) }
         deferred.complete(result)
         return result
     }
@@ -83,15 +89,17 @@ internal class KeyedSessionCache<K : Any, V : Any>(
     /** The stored copy was shown: ask the server again; a changed answer replaces it and is announced. */
     private fun revalidate(key: K, load: suspend () -> Result<V>) {
         val st = stored ?: return
-        synchronized(lock) { if (!revalidating.add(key)) return }
+        val owner = sessionKey()
+        val diskOwner = st.disk.owner()
+        synchronized(lock) { if (!revalidating.add(owner to key)) return }
         st.disk.scope.launch {
             try {
                 load().onSuccess { v ->
-                    put(key, v)
-                    if (st.disk.write(st.namespace, st.key(key.toString()), st.serializer, v)) st.disk.changed(st.namespace)
+                    put(key, v, owner)
+                    if (st.disk.write(st.namespace, st.key(key.toString()), st.serializer, v, diskOwner)) st.disk.changed(st.namespace)
                 }
             } finally {
-                synchronized(lock) { revalidating.remove(key) }
+                synchronized(lock) { revalidating.remove(owner to key) }
             }
         }
     }

@@ -395,6 +395,7 @@ private fun BoxScope.StatusPills(state: PlayerUiState) {
         Pill(
             text = when {
                 state.reauthorizing -> "Re-authorizing stream…"
+                state.reopening -> Copy.Player.REOPENING
                 state.status == PlayerStatus.Loading -> "Loading…"
                 else -> "Buffering…"
             },

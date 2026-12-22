@@ -143,6 +143,22 @@ class PlayerLinksTest {
     }
 
     @Test
+    fun `the next episode does not start after the viewer left`() {
+        val left = CountDownLatch(1)
+        routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=1"}}""") }
+        routes.get("/api/v2/movies") { left.await(10, TimeUnit.SECONDS); json("""{"data":[{"id":"f2"}]}""") }
+        vm.start(episode, 0)
+        waitFor("the first episode is opened") { routes.count("GET", "/api/proxy") > 0 }
+        vm.playNextEpisode()
+        waitFor("the next one is asked for") { routes.count("GET", "/api/v2/movies") > 0 }
+        vm.flushForExit()
+        left.countDown()
+        repeat(40) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals("e1", (vm.state.value.session as PlaybackSession.Episode).episode.id)
+        assertFalse(vm.player.playWhenReady)
+    }
+
+    @Test
     fun `Retry keeps the start that was asked for`() {
         routes.get("/api/user/progress") { json("""[{"mediaId":"m1","progress":600,"completed":false,"meta":{}}]""") }
         routes.get("/api/v2/movie-link") { json("{}", 503) }

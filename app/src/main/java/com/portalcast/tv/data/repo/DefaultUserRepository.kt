@@ -49,12 +49,14 @@ class DefaultUserRepository(
     }
 
     /** The server shallow-merges and echoes the whole preference object; that becomes the cache. */
-    override suspend fun updatePreferences(patch: Preferences): Result<Preferences> =
-        apiCall(ApiPaths.PREFERENCES) { api.updatePreferences(patch.toPatch()) }.map { response ->
+    override suspend fun updatePreferences(patch: Preferences): Result<Preferences> {
+        val owner = preferencesCache.owner()
+        return apiCall(ApiPaths.PREFERENCES) { api.updatePreferences(patch.toPatch()) }.map { response ->
             val merged = response.preferences ?: (preferencesCache.peek() ?: Preferences()).mergedWith(patch)
-            preferencesCache.put(merged)
+            preferencesCache.put(merged, owner)
             merged
         }
+    }
 
     private val changing = Mutex()
 

@@ -1,10 +1,15 @@
 package com.portalcast.tv.data.repo
 
+import com.portalcast.tv.data.FakeSessionSource
+import com.portalcast.tv.data.model.UserDto
 import com.portalcast.tv.data.net.AppJson
+import com.portalcast.tv.data.store.Session
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,6 +50,36 @@ class StoredCacheTest {
         assertEquals(1, asked)
         assertEquals(listOf("S1", "S2"), second.peek("seasons|42"))
         assertEquals(listOf("S1", "S2"), store.read("series", Stored(store, "series", "seasons", ser).key("seasons|42"), ser))
+    }
+
+    @Test
+    fun `an answer that comes after another account signed in is not kept for them`() = runBlocking {
+        val source = FakeSessionSource("http://s", Session("a", "r", 1L, UserDto(id = 1)))
+        val store = DiskCache(Files.createTempDirectory("pc-store").toFile(), AppJson, CoroutineScope(Dispatchers.Default),
+            identity = { source.session.value?.user?.id?.toString() })
+        val ser = ListSerializer(String.serializer())
+        val keptOne = Stored(store, "live", "one", ser)
+        val one = SessionCache(source, checkAfterMs = 0L, stored = keptOne)
+        val keptMany = Stored(store, "live", "many", ser)
+        val many = KeyedSessionCache<String, List<String>>(source, stored = keptMany)
+        one.get { Result.success(listOf("first")) }
+
+        // Old enough at once: it is checked in the background, and that takes a while.
+        val answer = CompletableDeferred<Unit>()
+        val oneAsks = CompletableDeferred<Unit>()
+        val manyAsks = CompletableDeferred<Unit>()
+        one.get { oneAsks.complete(Unit); answer.await(); Result.success(listOf("mine")) }
+        val asking = async { many.get("k") { manyAsks.complete(Unit); answer.await(); Result.success(listOf("mine")) } }
+        withTimeout(5_000) { oneAsks.await(); manyAsks.await() }
+        source.saveSession("b", "r2", UserDto(id = 2))
+        assertEquals("asks for themselves", listOf("theirs"), many.get("k") { Result.success(listOf("theirs")) }.getOrThrow())
+        answer.complete(Unit)
+        asking.await()
+        delay(200) // the check in the background ends
+        assertEquals(null, one.peek())
+        assertEquals(null, store.read("live", keptOne.key(""), ser))
+        assertEquals(listOf("theirs"), many.peek("k"))
+        assertEquals(listOf("theirs"), store.read("live", keptMany.key("k"), ser))
     }
 
     @Test

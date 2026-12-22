@@ -98,6 +98,30 @@ class RefreshFlowTest {
     }
 
     @Test
+    fun `paired anew while the old session is renewed, the new one stays as it is`() = runBlocking {
+        for (isRefused in listOf(true, false)) {
+            val stack = TestStack(server)
+            stack.routes.on("POST", "/api/auth/refresh") {
+                runBlocking { stack.session.saveSession("access-b", "refresh-b", stack.user.copy(id = 2)) }
+                if (isRefused) unauthorized() else fixtureResponse("refresh")
+            }
+            assertNull(stack.refresher.refresh("access-old"))
+            assertEquals("access-b", stack.session.session.value?.accessToken)
+            assertEquals("refresh-b", stack.session.session.value?.refreshToken)
+        }
+        // The old account's own answer, late.
+        val stack = TestStack(server)
+        stack.routes.get("/api/user/profile") {
+            if (stack.session.session.value?.accessToken == "access-old") {
+                runBlocking { stack.session.saveSession("access-b", "refresh-b", stack.user.copy(id = 2)) }
+            }
+            unauthorized()
+        }
+        assertTrue(stack.auth.refreshProfile().isFailure)
+        assertEquals("access-b", stack.session.session.value?.accessToken)
+    }
+
+    @Test
     fun `a 401 after a successful refresh gives up instead of looping`() = runBlocking {
         val stack = TestStack(server)
         stack.routes.profileAccepting("never")

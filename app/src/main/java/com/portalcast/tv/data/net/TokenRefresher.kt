@@ -53,6 +53,8 @@ class TokenRefresher(
 
         return try {
             bareClient.newCall(request).execute().use { resp ->
+                // Signed out or paired anew meanwhile: the answer is about the old session.
+                if (sessionStore.session.value?.refreshToken != session.refreshToken) return null
                 if (resp.code == 401 || resp.code == 400) {
                     runBlocking { sessionStore.clearSession() }
                     return null

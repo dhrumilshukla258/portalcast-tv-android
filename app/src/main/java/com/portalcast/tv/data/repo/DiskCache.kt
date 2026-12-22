@@ -39,8 +39,11 @@ class DiskCache(
         _updates.tryEmit(namespace)
     }
 
-    private fun fileFor(namespace: String, key: String): File? {
-        val id = identity() ?: return null
+    /** Whose answers are stored now. */
+    fun owner(): String? = identity()
+
+    private fun fileFor(namespace: String, key: String, id: String? = identity()): File? {
+        if (id == null) return null
         val digest = MessageDigest.getInstance("SHA-1").digest("$id\u0000$namespace\u0000$key".toByteArray())
         return File(dir, digest.joinToString("") { "%02x".format(it) } + ".json")
     }
@@ -52,9 +55,11 @@ class DiskCache(
             .getOrElse { f.delete(); null }
     }
 
-    /** Stores [value]; true when a different copy was there before (the screen should reload). */
-    suspend fun <V> write(namespace: String, key: String, serializer: KSerializer<V>, value: V): Boolean = withContext(Dispatchers.IO) {
-        val f = fileFor(namespace, key) ?: return@withContext false
+    /** Stores [value], unless another than [owner] (who asked for it) is signed in by now; true when a different copy was there before (the screen should reload). */
+    suspend fun <V> write(namespace: String, key: String, serializer: KSerializer<V>, value: V, owner: String? = identity()): Boolean = withContext(Dispatchers.IO) {
+        val id = identity()
+        if (id != owner) return@withContext false
+        val f = fileFor(namespace, key, id) ?: return@withContext false
         val text = runCatching { json.encodeToString(serializer, value) }.getOrNull() ?: return@withContext false
         val old = if (f.isFile) runCatching { f.readText() }.getOrNull() else null
         if (old == text) {

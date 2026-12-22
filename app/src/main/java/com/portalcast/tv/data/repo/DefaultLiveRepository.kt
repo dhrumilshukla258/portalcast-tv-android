@@ -35,7 +35,7 @@ class DefaultLiveRepository(
     private val epgCache = SessionCache<EpgData>(session, ttlMs = EPG_TTL_MS, clock = clock)
     // The last Sports schedule, in memory and in storage: Sports draws it at once, then refreshes.
     private val sportsStored = disk?.let { Stored(it, SPORTS_NS, "sports", com.portalcast.tv.data.model.SportsResponse.serializer()) }
-    @Volatile private var sportsLast: com.portalcast.tv.data.model.SportsResponse? = null
+    private val sportsCache = SessionCache<com.portalcast.tv.data.model.SportsResponse>(session, clock = clock)
     @Volatile private var windowUnsupported = false
 
     /** Drop everything cached (e.g. on a `config_changed` socket event). */
@@ -59,6 +59,7 @@ class DefaultLiveRepository(
     /** A cold server (`[]`) yields `null` and is not cached, so the next call asks again. */
     override suspend fun epg(forceRefresh: Boolean): Result<EpgData?> {
         if (!forceRefresh) epgCache.peek()?.let { return Result.success(it) }
+        val owner = epgCache.owner()
         return apiCall(ApiPaths.EPG) {
             // Parse off the main thread while streaming (EpgStream keeps only now..+6h either way).
             // Prefer the server's precomputed window; servers without it answer 404 once per
@@ -81,22 +82,28 @@ class DefaultLiveRepository(
                 }
                 body.use { EpgStream.parse(it.source(), nowSec = clock() / 1000) }
             }
-        }.onSuccess { if (it != null) epgCache.put(it) }
+        }.onSuccess { if (it != null) epgCache.put(it, owner) }
     }
 
     // Always asked: the "Live" badges and guide matches move with the clock (the server caches
     // 2 minutes). Kept as the last answer for the next open; not a "still loading" one.
-    override suspend fun sports(days: Int, fresh: Boolean): Result<com.portalcast.tv.data.model.SportsResponse> =
-        apiCall(ApiPaths.SPORTS) { api.sports(days, if (fresh) System.currentTimeMillis() else null) }
+    override suspend fun sports(days: Int, fresh: Boolean): Result<com.portalcast.tv.data.model.SportsResponse> {
+        val owner = sportsCache.owner()
+        val diskOwner = sportsStored?.disk?.owner()
+        return apiCall(ApiPaths.SPORTS) { api.sports(days, if (fresh) System.currentTimeMillis() else null) }
             .onSuccess { answer ->
                 if (!answer.loading) {
-                    sportsLast = answer
-                    sportsStored?.let { st -> st.disk.write(st.namespace, st.key(""), st.serializer, answer) }
+                    sportsCache.put(answer, owner)
+                    sportsStored?.let { st -> st.disk.write(st.namespace, st.key(""), st.serializer, answer, diskOwner) }
                 }
             }
+    }
 
-    override suspend fun lastSports(): com.portalcast.tv.data.model.SportsResponse? =
-        sportsLast ?: sportsStored?.let { st -> st.disk.read(st.namespace, st.key(""), st.serializer) }?.also { sportsLast = it }
+    override suspend fun lastSports(): com.portalcast.tv.data.model.SportsResponse? {
+        val owner = sportsCache.owner()
+        return sportsCache.peek()
+            ?: sportsStored?.let { st -> st.disk.read(st.namespace, st.key(""), st.serializer) }?.also { sportsCache.put(it, owner) }
+    }
 
     override suspend fun sportsLeagues(): Result<com.portalcast.tv.data.model.SportsLeagues> =
         apiCall(ApiPaths.SPORTS) { api.sportsLeagues() }

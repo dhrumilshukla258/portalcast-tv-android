@@ -23,11 +23,15 @@ internal class SessionCache<T : Any>(
     private val stored: Stored<T>? = null,
 ) {
     private val loading = Mutex()
-    @Volatile private var revalidating = false
+    /** Whose value is being checked with the server. */
+    @Volatile private var revalidating: String? = null
     private val lock = Any()
     private var key: String? = null
     private var value: T? = null
     private var storedAt = 0L
+
+    /** Whose value this is now; taken before asking, for [put]. */
+    fun owner(): String? = sessionKey()
 
     private fun sessionKey(): String? = session?.session?.value?.let { "${it.user.id}@${it.refreshIssuedAt}" }
 
@@ -39,8 +43,10 @@ internal class SessionCache<T : Any>(
         v
     }
 
-    fun put(v: T) = synchronized(lock) {
-        key = sessionKey()
+    /** An answer for [owner] is dropped when another session has begun since it was asked for. */
+    fun put(v: T, owner: String? = sessionKey()): Unit = synchronized(lock) {
+        if (owner != sessionKey()) return
+        key = owner
         value = v
         storedAt = clock()
     }
@@ -55,18 +61,21 @@ internal class SessionCache<T : Any>(
             if (clock() - synchronized(lock) { storedAt } >= checkAfterMs) revalidate(load)
             return Result.success(it)
         }
+        val asker = sessionKey()
         if (!forceRefresh && stored != null) {
             stored.disk.read(stored.namespace, stored.key(""), stored.serializer)?.let { v ->
-                put(v)
+                put(v, asker)
                 revalidate(load)
                 return Result.success(v)
             }
         }
         return loading.withLock {
             if (!forceRefresh) peek()?.let { return@withLock Result.success(it) }
+            val owner = sessionKey()
+            val diskOwner = stored?.disk?.owner()
             load().onSuccess { v ->
-                put(v)
-                stored?.let { st -> st.disk.write(st.namespace, st.key(""), st.serializer, v) }
+                put(v, owner)
+                stored?.let { st -> st.disk.write(st.namespace, st.key(""), st.serializer, v, diskOwner) }
             }
         }
     }
@@ -74,16 +83,19 @@ internal class SessionCache<T : Any>(
     /** The stored copy was shown: ask the server again; a changed answer replaces it and is announced. */
     private fun revalidate(load: suspend () -> Result<T>) {
         val st = stored ?: return
-        if (revalidating) return
-        revalidating = true
+        val owner = sessionKey()
+        val diskOwner = st.disk.owner()
+        val mine = owner.orEmpty()
+        if (revalidating == mine) return
+        revalidating = mine
         st.disk.scope.launch {
             try {
                 load().onSuccess { v ->
-                    put(v)
-                    if (st.disk.write(st.namespace, st.key(""), st.serializer, v)) st.disk.changed(st.namespace)
+                    put(v, owner)
+                    if (st.disk.write(st.namespace, st.key(""), st.serializer, v, diskOwner)) st.disk.changed(st.namespace)
                 }
             } finally {
-                revalidating = false
+                if (revalidating == mine) revalidating = null
             }
         }
     }
