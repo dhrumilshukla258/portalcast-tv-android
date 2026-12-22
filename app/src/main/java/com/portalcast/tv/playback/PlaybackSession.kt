@@ -2,6 +2,7 @@ package com.portalcast.tv.playback
 
 import com.portalcast.tv.data.model.Channel
 import com.portalcast.tv.data.model.MediaItem
+import com.portalcast.tv.data.model.ProgressRecord
 
 /**
  * What the player is asked to play. Built by the browse screens, handed to the
@@ -69,10 +70,24 @@ interface ProgressReporter {
     fun onProgress(session: PlaybackSession, positionMs: Long, durationMs: Long)
     /** Pause, back, stop: flush immediately. */
     suspend fun flush(session: PlaybackSession, positionMs: Long, durationMs: Long)
-    /** ≥ 90 % or ended. */
-    suspend fun markCompleted(session: PlaybackSession, durationMs: Long)
+    /** ≥ 90 % or ended. False: it could not be stored, and nothing else was. */
+    suspend fun markCompleted(session: PlaybackSession, durationMs: Long): Boolean
+    /**
+     * The show's row is at a finished episode (`meta.ended`): look up what comes next and store it.
+     * @param loaded that episode's season as far as it is loaded.
+     */
+    suspend fun lookUpNext(seriesId: String, loaded: List<MediaItem> = emptyList()): NextLookup
     /** Saved resume position in ms, or null when not resumable. */
     suspend fun resumePositionMs(session: PlaybackSession): Long?
+}
+
+sealed interface NextLookup {
+    /** The show's row at the episode to go on with. */
+    data class Next(val row: ProgressRecord) : NextLookup
+    /** There is none: the show is watched. */
+    object Finished : NextLookup
+    /** It could not be told now. */
+    object Unknown : NextLookup
 }
 
 /** Process-wide hand-off between browse screens and the player route. */

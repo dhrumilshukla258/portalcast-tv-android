@@ -231,10 +231,27 @@ class DefaultProgressReporterTest {
         assertEquals(listOf("ef-6", "s9"), repo.saved.map { it.mediaId })
         repo.saved.forEach { assertTrue(it.completed); assertEquals(2400.0, it.progress, 0.001) }
 
-        // What follows could not be looked up: the show is not called finished.
+        // What follows could not be looked up: the show is not called finished, but stays at this one.
         repo.saved.clear()
         reporter.markCompleted(last, 2_400_000)
-        assertEquals(listOf("ef-6"), repo.saved.map { it.mediaId })
+        assertEquals(listOf("ef-6", "s9"), repo.saved.map { it.mediaId })
+        assertFalse(repo.saved[1].completed)
+        assertEquals(true, repo.saved[1].parsedMeta!!.ended)
+        assertEquals("ef-6", repo.saved[1].parsedMeta!!.playbackFileId)
+    }
+
+    @Test
+    fun `a save asked for before the end but run after it is dropped`() = runTest {
+        val repo = FakeUserRepository()
+        var now = 0L
+        val reporter = DefaultProgressReporter(repo, { true }, this) { now }
+        reporter.onProgress(episode, 3_000, 2_400_000)
+        now += 30_000
+        reporter.onProgress(episode, 1_200_000, 2_400_000) // its coroutine has not run yet
+        reporter.markCompleted(episode, 2_400_000)
+        val finished = repo.saved.toList()
+        runCurrent()
+        assertEquals(finished, repo.saved)
     }
 
     @Test
@@ -242,6 +259,7 @@ class DefaultProgressReporterTest {
         val repo = FakeUserRepository()
         val reporter = DefaultProgressReporter(repo, { true }, this)
         reporter.markCompleted(episode, 2_400_000)
+        repo.rows = repo.saved.toList()
         repo.saved.clear()
         reporter.flush(episode, 600_000, 2_400_000)
         repo.saved.forEach { assertEquals(true, it.parsedMeta!!.watched); assertFalse(it.completed) }

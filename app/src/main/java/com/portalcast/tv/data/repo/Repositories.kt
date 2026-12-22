@@ -54,7 +54,7 @@ interface UserRepository {
     suspend fun deleteProgress(mediaId: String): Result<Unit>
     /** One row per show and per movie to go on with, newest first ([ShowProgress.continueRows], contract §6.2). */
     suspend fun continueWatching(): Result<List<ProgressRecord>>
-    /** Takes a card off Continue Watching: every stored row that would bring it back. */
+    /** Takes a card off Continue Watching: what [ShowProgress.removalOf] says; Watched marks stay. */
     suspend fun removeFromContinue(mediaId: String): Result<Unit> = deleteProgress(mediaId)
 }
 

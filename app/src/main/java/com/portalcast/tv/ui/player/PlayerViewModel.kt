@@ -850,7 +850,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (dur > 0 && completed && player.isPlaying && pos.toDouble() / dur < DefaultProgressReporter.COMPLETION_FRACTION) completed = false
         if (dur > 0 && !completed && pos.toDouble() / dur >= DefaultProgressReporter.COMPLETION_FRACTION) {
             completed = true
-            viewModelScope.launch { reporter.markCompleted(s, dur) }
+            // Not stored: the next ticks of the same playback try again.
+            viewModelScope.launch { if (!reporter.markCompleted(s, dur) && session == s) completed = false }
         }
     }
 
@@ -871,7 +872,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (!completed) {
             completed = true
             val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-            reporter.markCompleted(s, dur)
+            // Not waited for: storing it can take a while, and the reporter keeps the order.
+            viewModelScope.launch { reporter.markCompleted(s, dur) }
         }
         block()
     }

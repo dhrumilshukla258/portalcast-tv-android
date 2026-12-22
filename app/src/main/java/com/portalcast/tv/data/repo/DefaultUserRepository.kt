@@ -58,7 +58,8 @@ class DefaultUserRepository(
 
     override suspend fun saveProgress(record: ProgressRecord): Result<Unit> {
         progressCache.clear()
-        return apiCall(ApiPaths.PROGRESS) { api.saveProgress(record) }.map { }
+        // Cleared again: a read that began before the write has the rows from before it.
+        return apiCall(ApiPaths.PROGRESS) { api.saveProgress(record) }.map { }.also { progressCache.clear() }
     }
 
     override suspend fun deleteProgress(mediaId: String): Result<Unit> {
@@ -70,7 +71,9 @@ class DefaultUserRepository(
 
     override suspend fun removeFromContinue(mediaId: String): Result<Unit> {
         val stored = apiCall(ApiPaths.PROGRESS) { api.progress() }.getOrElse { return Result.failure(it) }
-        for (id in ShowProgress.rowsToRemove(stored, mediaId)) deleteProgress(id).onFailure { return Result.failure(it) }
+        val removal = ShowProgress.removalOf(stored, mediaId)
+        for (id in removal.remove) deleteProgress(id).onFailure { return Result.failure(it) }
+        for (row in removal.write) saveProgress(row).onFailure { return Result.failure(it) }
         return Result.success(Unit)
     }
 

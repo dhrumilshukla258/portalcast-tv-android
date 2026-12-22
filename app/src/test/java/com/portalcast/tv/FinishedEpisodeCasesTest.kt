@@ -9,10 +9,15 @@ import com.portalcast.tv.data.repo.FakeSeriesRepository
 import com.portalcast.tv.data.repo.ShowProgress
 import com.portalcast.tv.data.repo.UserRepository
 import com.portalcast.tv.playback.DefaultProgressReporter
+import com.portalcast.tv.playback.NextEpisode
 import com.portalcast.tv.playback.PlaybackSession
 import com.portalcast.tv.ui.discover.DiscoverViewModel
 import com.portalcast.tv.ui.series.SeriesProgress
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -26,7 +31,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.Instant
 
 /**
@@ -42,6 +49,7 @@ class FinishedEpisodeCasesTest {
 
     private class Show(json: JsonObject) {
         val id = json.text("id")
+        val only = json["only"]?.jsonPrimitive?.boolean == true
         val title = json.text("title")
         private val seasonList = json.getValue("seasons").jsonArray.map { it.jsonObject }
         val episodes = seasonList.flatMap { s ->
@@ -61,13 +69,28 @@ class FinishedEpisodeCasesTest {
         val stored = LinkedHashMap<String, ProgressRecord>()
         private var clock = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
         private val durationMs = file.getValue("durationSec").jsonPrimitive.long * 1000
-        private val makeReporter = { DefaultProgressReporter(this, { true }, scope, show.repository) { clock } }
+        private var failGets = 0
+        private var failPuts = 0
+        /** The next write takes a while. */
+        private var slow = false
+
+        /** One app's reporter each, on this viewer's server. */
+        private val devices = HashMap<String, DefaultProgressReporter>()
+        private fun reporter(s: JsonObject) = devices.getOrPut(s["device"]?.jsonPrimitive?.content ?: "a") {
+            DefaultProgressReporter(this, { true }, scope, show.repository) { clock }
+        }
 
         override suspend fun providerKey(): Result<String> = Result.success("stalker_test")
         override suspend fun preferences(forceRefresh: Boolean): Result<Preferences> = Result.success(Preferences())
         override suspend fun updatePreferences(patch: Preferences): Result<Preferences> = Result.success(patch)
-        override suspend fun progress(forceRefresh: Boolean): Result<List<ProgressRecord>> = Result.success(rows())
-        override suspend fun saveProgress(record: ProgressRecord): Result<Unit> { put(record); return Result.success(Unit) }
+        override suspend fun progress(forceRefresh: Boolean): Result<List<ProgressRecord>> =
+            if (failGets-- > 0) Result.failure(IOException("no rows")) else Result.success(rows())
+        override suspend fun saveProgress(record: ProgressRecord): Result<Unit> {
+            if (failPuts-- > 0) return Result.failure(IOException("not stored"))
+            if (slow) { slow = false; delay(5) }
+            put(record)
+            return Result.success(Unit)
+        }
         override suspend fun deleteProgress(mediaId: String): Result<Unit> { stored.remove(mediaId); return Result.success(Unit) }
         override suspend fun continueWatching(): Result<List<ProgressRecord>> = Result.success(ShowProgress.continueRows(rows()))
 
@@ -101,19 +124,40 @@ class FinishedEpisodeCasesTest {
         )
 
         suspend fun step(s: JsonObject) {
+            val fail = s["fail"]?.jsonObject
+            failGets = fail?.get("get")?.jsonPrimitive?.int ?: 0
+            failPuts = fail?.get("put")?.jsonPrimitive?.int ?: 0
+            show.repository.failing = fail?.get("lookup")?.jsonPrimitive?.boolean == true
+            run(s)
+            failGets = 0
+            failPuts = 0
+            show.repository.failing = false
+        }
+
+        private suspend fun run(s: JsonObject) {
             val ep = s["episode"]?.let { show.episode(it.jsonPrimitive.content) }
             when (val what = s.text("do")) {
-                "watch" -> makeReporter().flush(session(ep!!), durationMs * s.getValue("percent").jsonPrimitive.int / 100, durationMs)
-                "finish" -> makeReporter().markCompleted(session(ep!!), durationMs)
+                "watch" -> reporter(s).flush(session(ep!!), durationMs * s.getValue("percent").jsonPrimitive.int / 100, durationMs)
+                "finish" -> reporter(s).markCompleted(session(ep!!), durationMs)
                 "old" -> putAll(
                     file.getValue("oldRows").jsonObject.getValue(s.text("rows")).jsonArray,
                     ep, s["next"]?.let { show.episode(it.jsonPrimitive.content) },
                 )
+                "together" -> {
+                    slow = true
+                    coroutineScope {
+                        for (x in s.getValue("steps").jsonArray) launch(start = CoroutineStart.UNDISPATCHED) { run(x.jsonObject) }
+                    }
+                }
+                "lookUp" -> reporter(s).lookUpNext(show.id)
                 "write" -> putAll(s.getValue("rows").jsonArray)
                 "markWatched" -> markWatched()
                 "remove" -> {
                     val card = ShowProgress.continueRows(rows()).first()
-                    ShowProgress.rowsToRemove(stored.values.toList(), card.mediaId).forEach { stored.remove(it) }
+                    // As DefaultUserRepository.removeFromContinue.
+                    val removal = ShowProgress.removalOf(stored.values.toList(), card.mediaId)
+                    removal.remove.forEach { stored.remove(it) }
+                    removal.write.forEach { put(it) }
                 }
                 else -> error("unknown step $what")
             }
@@ -136,7 +180,9 @@ class FinishedEpisodeCasesTest {
         val text = SharedCases::class.java.classLoader!!.getResource("shared-cases/finished-episode.json")!!.readText()
         val file = Json.parseToJsonElement(text).jsonObject
         for (case in file.getValue("cases").jsonArray.map { it.jsonObject }) {
+            val only = case["shows"]?.jsonArray?.map { it.jsonPrimitive.content }
             for (show in file.getValue("shows").jsonArray.map { Show(it.jsonObject) }) {
+                if (if (only != null) show.id !in only else show.only) continue
                 val name = "${case.text("name")} (${show.title})"
                 val viewer = Viewer(file, show, this)
                 for (s in case.getValue("steps").jsonArray) viewer.step(s.jsonObject)
@@ -145,17 +191,22 @@ class FinishedEpisodeCasesTest {
                 val cards = ShowProgress.continueRows(rows)
                 val wanted = case.getValue("cards").jsonArray.map { it.jsonObject }.map { c ->
                     val at = c.getValue("atSec").jsonPrimitive.int
-                    val id = c["movie"]?.jsonPrimitive?.content
+                    val id = (c["movie"] ?: c["other"])?.jsonPrimitive?.content
                         ?: show.episode(c.text("episode")).let { if (at > 0) it.file else it.id }
                     id to at
                 }
                 assertEquals("cards: $name", wanted, cards.map { ShowProgress.pointedId(it) to it.progress.toInt() })
-                for (card in cards) {
-                    val entry = DiscoverViewModel.toContinueEntry(card)!!
-                    if (entry.isSeries) {
-                        assertEquals("the card's show: $name", show.id, entry.target.id)
-                        assertEquals("not started: $name", card.progress == 0.0, ShowProgress.isNotStarted(card))
-                    }
+                for ((card, want) in cards.zip(case.getValue("cards").jsonArray.map { it.jsonObject })) {
+                    val key = want["episode"]?.jsonPrimitive?.content ?: continue
+                    val notStarted = want.getValue("atSec").jsonPrimitive.int == 0
+                    assertEquals("the card's show: $name", show.id, DiscoverViewModel.toContinueEntry(card)!!.target.id)
+                    assertEquals("not started: $name", notStarted, ShowProgress.isNotStarted(card))
+                    assertEquals("next one to be looked up: $name", want["ended"]?.jsonPrimitive?.boolean == true, ShowProgress.isEnded(card))
+                    // A next episode is played from its file's own row.
+                    if (notStarted) assertEquals("plays at: $name", want["playsAtSec"]?.jsonPrimitive?.int ?: 0, ShowProgress.savedPosition(rows, show.episode(key).file).toInt())
+                }
+                case["positions"]?.jsonObject?.forEach { (key, sec) ->
+                    assertEquals("position of $key: $name", sec.jsonPrimitive.int, ShowProgress.savedPosition(rows, show.episode(key).file).toInt())
                 }
 
                 val byFile = case["byFile"]?.jsonPrimitive?.boolean == true
@@ -163,7 +214,7 @@ class FinishedEpisodeCasesTest {
                 val watched = show.episodes.filter { fractions[if (byFile) it.file else it.id] == 1f }.map { it.key }.toSet()
                 assertEquals("watched: $name", case.getValue("watched").jsonArray.map { it.jsonPrimitive.content }.toSet(), watched)
 
-                val offered = SeriesProgress.findEpisode(SeriesProgress.continueRow(rows, show.id)?.parsedMeta, show.episodes.map { it.item })
+                val offered = SeriesProgress.findEpisode(SeriesProgress.continueRow(rows, show.id)?.takeIf { !ShowProgress.isEnded(it) }?.parsedMeta, show.episodes.map { it.item })
                 val wantedOffer = case.getValue("offered").takeIf { it !is JsonNull }?.let { show.episode(it.jsonPrimitive.content).id }
                 assertEquals("offered: $name", wantedOffer, offered?.id)
 
@@ -175,6 +226,32 @@ class FinishedEpisodeCasesTest {
                     assertEquals("rows: $name", filled.toSet(), viewer.stored.values.map { Triple(it.mediaId, it.completed, ShowProgress.pointedId(it)) }.toSet())
                 }
             }
+        }
+    }
+
+    @Test
+    fun `the next episode in a long season is found within the request limit, or not told`() = runTest {
+        val text = SharedCases::class.java.classLoader!!.getResource("shared-cases/finished-episode.json")!!.readText()
+        val long = Json.parseToJsonElement(text).jsonObject.getValue("longSeason").jsonObject
+        for (c in long.getValue("cases").jsonArray.map { it.jsonObject }) {
+            val inOrder = (1..long.getValue("episodes").jsonPrimitive.int).map { MediaItem(id = "e$it", name = "Episode $it. Day $it") }
+            val listed = if (c.text("order") == "newest") inOrder.reversed() else inOrder
+            val lists = FakeSeriesRepository(listOf(MediaItem(id = "long", name = "Season 1") to listed), long.getValue("pageSize").jsonPrimitive.int)
+            val watched = c.getValue("watched").jsonArray.map { "e${it.jsonPrimitive.content}" }
+            val next = NextEpisode.find(
+                episodeId = "e${c.text("finished")}", episodeTitle = null, seasonId = "long", loaded = emptyList(),
+                watched = { it in watched },
+                seasons = { lists.seasons("s", null).getOrNull() },
+                page = { season, page -> lists.episodes("s", season, page, null).getOrNull() },
+            )
+            val got = when (next) {
+                is NextEpisode.Found -> next.episode.id
+                is NextEpisode.None -> null
+                is NextEpisode.Unknown -> "unknown"
+            }
+            val want = c.getValue("next").jsonPrimitive.let { if (it is JsonNull) null else if (it.isString) it.content else "e${it.content}" }
+            assertEquals("$c", want, got)
+            assertTrue("${lists.requests} requests: $c", lists.requests <= long.getValue("maxRequests").jsonPrimitive.int)
         }
     }
 

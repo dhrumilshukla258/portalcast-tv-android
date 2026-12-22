@@ -101,6 +101,10 @@ data class ProgressMeta(
     val episodeCardId: String? = null,
     /** An episode in progress that was finished before: its Watched mark stays. */
     val watched: LenientBool? = null,
+    /** On a show's row: its episode is finished and the next one is still to be looked up. */
+    val ended: LenientBool? = null,
+    /** On a show's row: finished episodes whose file has the series' own id, so no row of their own. */
+    val alsoWatched: List<String>? = null,
     /** Server only: a copy of that row for another version of the title. */
     val mirrorOf: String? = null,
     /** Server only: the row that says a title was marked watched. */

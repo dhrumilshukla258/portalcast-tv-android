@@ -120,7 +120,7 @@ fun SeriesDetailScreen(
     val vm: SeriesDetailViewModel = viewModel(
         key = "series-$id-$category",
         factory = viewModelFactory {
-            initializer { SeriesDetailViewModel(id, category, container.seriesRepository, container.userRepository, container.discoverRepository, container.pageStore.updates) }
+            initializer { SeriesDetailViewModel(id, category, container.seriesRepository, container.userRepository, container.discoverRepository, container.pageStore.updates, container.progressReporter) }
         },
     )
     val state by vm.state.collectAsStateWithLifecycle()

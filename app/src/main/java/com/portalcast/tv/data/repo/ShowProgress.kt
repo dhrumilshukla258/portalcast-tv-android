@@ -12,9 +12,11 @@ import java.time.Instant
  *   `completed`.
  * - The show row (`mediaId` = the series' id) says where the viewer is in the show: the episode
  *   playing, or, once that one is finished, the next unwatched one at 0 s ("not started"), or
- *   `completed` when there is none. It alone decides the show's Continue Watching card.
+ *   `completed` when there is none. While the next one could not be looked up it stays at the
+ *   finished episode (`meta.ended`), to be looked up later. It alone decides the show's card.
  * - `meta.playbackFileId` is the file, or for a not-started episode the episode's own id: its file
  *   is looked up when it plays. `meta.episodeCardId` is always the episode's own id.
+ * - A file with the series' own id shares the show row: `meta.alsoWatched` keeps its mark there.
  */
 object ShowProgress {
     /** Up to here nothing counts as started (the resume rule's 2 s). */
@@ -46,6 +48,8 @@ object ShowProgress {
         val itemId: String = meta.itemId.orEmpty().trim()
         val episodeIds: List<String> = listOf(pointed, meta.episodeCardId.orEmpty().trim()).filter { it.isNotEmpty() }
         val notStarted: Boolean = !completed && position <= STARTED_SEC
+        val ended: Boolean = !completed && meta.ended == true
+        val alsoWatched: List<String> = meta.alsoWatched.orEmpty().filter { it.isNotBlank() }
 
         /**
          * Web apps before this rule finished an episode by writing "play the next one" into the
@@ -80,7 +84,8 @@ object ShowProgress {
     /** Which show each row belongs to. */
     private class Shows(rows: List<Row>) {
         private val parent = HashMap<String, String>()
-        private val titles = LinkedHashMap<String, MutableSet<String>>()
+        private val titles = HashMap<String, MutableSet<String>>()
+        private val titlesOf = HashMap<String, MutableSet<String>>()
         private val episodes = HashMap<String, MutableSet<String>>()
 
         /** The show's own rows, newest first. */
@@ -101,14 +106,14 @@ object ShowProgress {
             for (r in newestFirst(series)) {
                 val key = keyOf(r)
                 knownKeys.add(key)
-                learn(titles, r.title, key)
+                learnTitle(r.title, key)
                 for (id in r.episodeIds) learn(episodes, id, key)
                 if (r.catalogId.isNotEmpty() && key !in catalogIds) catalogIds[key] = r.catalogId
                 if (r.isShowRow) showRows.getOrPut(key) { mutableListOf() }.add(r) else learn(episodes, r.id, key)
             }
             handOvers = newestFirst(rows.filter { it.isHandOver && !it.mirrored }).map { r ->
                 val key = showOf(r)
-                learn(titles, r.title, key)
+                learnTitle(r.title, key)
                 learn(episodes, r.itemId, key)
                 learn(episodes, r.pointed, key)
                 HandOver(r, key, key in knownKeys)
@@ -127,6 +132,11 @@ object ShowProgress {
 
         fun keyOf(row: Row): String = find(row.showIds.first())
 
+        private fun learnTitle(title: String, key: String) {
+            learn(titles, title, key)
+            learn(titlesOf, key, title)
+        }
+
         private fun learn(map: MutableMap<String, MutableSet<String>>, value: String, key: String) {
             if (value.isNotEmpty() && key.isNotEmpty()) map.getOrPut(value) { LinkedHashSet() }.add(key)
         }
@@ -140,8 +150,7 @@ object ShowProgress {
             val titled = titles[r.title]
             for (id in listOf(r.itemId, r.pointed)) {
                 val key = episodes[id]?.singleOrNull() ?: continue
-                val otherTitle = titles.any { (title, keys) -> title != r.title && key in keys }
-                if (titled?.contains(key) == true || !otherTitle) return key
+                if (titled?.contains(key) == true || titlesOf[key].isNullOrEmpty()) return key
             }
             return titled?.singleOrNull() ?: "title:${r.title.ifEmpty { r.id }}"
         }
@@ -153,12 +162,51 @@ object ShowProgress {
     /** The row's episode is chosen but not begun. */
     fun isNotStarted(record: ProgressRecord): Boolean = Row(record).notStarted
 
+    /** The show row is at a finished episode: the next one is still to be looked up. */
+    fun isEnded(record: ProgressRecord): Boolean = Row(record).ended
+
     /**
      * The rows as the rule writes them, whichever app wrote them: an older web app's hand-over rows
-     * become the finished episode's completed row and a show row at the next episode. Everything that
-     * reads progress reads these ([UserRepository.progress]); nothing is written back.
+     * become the finished episode's completed row and a show row at the next episode. A show row whose
+     * episode was finished since (the show row could not be written) is `ended`. Everything that reads
+     * progress reads these ([UserRepository.progress]); nothing is written back.
      */
-    fun currentRows(records: List<ProgressRecord>): List<ProgressRecord> {
+    fun currentRows(records: List<ProgressRecord>): List<ProgressRecord> = withEnded(withoutHandOvers(records))
+
+    private fun withEnded(records: List<ProgressRecord>): List<ProgressRecord> {
+        val rows = records.map { Row(it) }
+        val finished = HashMap<String, Row>()
+        for (r in newestFirst(rows).asReversed()) {
+            if (!r.completed || !r.isSeries || r.isShowRow) continue
+            for (id in r.episodeIds + r.id) finished[id] = r
+        }
+        if (finished.isEmpty()) return records
+        val replaced = HashMap<Row, ProgressRecord>()
+        for (own in Shows(rows).showRows.values) {
+            val top = own.first()
+            if (top.completed || top.ended) continue
+            val done = newestFirst(top.episodeIds.mapNotNull { finished[it] }).firstOrNull() ?: continue
+            if (done.at <= top.at) continue
+            val meta = done.meta.copy(
+                title = done.meta.title?.takeIf { it.isNotBlank() } ?: top.meta.title,
+                name = done.meta.name?.takeIf { it.isNotBlank() } ?: top.meta.name,
+                episodeTitle = done.meta.episodeTitle ?: top.meta.episodeTitle,
+                episodeCardId = done.meta.episodeCardId ?: top.meta.episodeCardId,
+                seasonId = done.meta.seasonId ?: top.meta.seasonId,
+                categoryId = done.meta.categoryId ?: top.meta.categoryId,
+                catalogId = done.meta.catalogId ?: top.meta.catalogId,
+                screenshot_uri = done.meta.screenshot_uri ?: top.meta.screenshot_uri,
+                mediaId = top.meta.mediaId,
+                mirrorOf = top.meta.mirrorOf,
+                alsoWatched = top.meta.alsoWatched,
+                ended = true,
+            )
+            replaced[top] = top.record.copy(progress = done.record.progress, updatedAt = done.record.updatedAt, meta = meta.toJson())
+        }
+        return if (replaced.isEmpty()) records else rows.map { replaced[it] ?: it.record }
+    }
+
+    private fun withoutHandOvers(records: List<ProgressRecord>): List<ProgressRecord> {
         val rows = records.map { Row(it) }
         if (rows.none { it.isHandOver }) return records
         val shows = Shows(rows)
@@ -182,9 +230,9 @@ object ShowProgress {
                 added += h.row.record.copy(completed = true, meta = meta.toJson())
             }
             if (!done.add(h.key)) continue
-            // Only the show's newest says where the viewer is. The show's own row was completed right
-            // before it; without that row the show went on since, or was removed from Continue Watching.
-            if (plain.isEmpty() || own.first().at > h.row.at) continue
+            // Only the show's newest says where the viewer is. The show's own row was completed for the
+            // same episode right before it; else the show went on since, or was removed.
+            if (plain.none { it.completed && it.pointed == finished } || own.first().at > h.row.at) continue
             val pointer = m.copy(
                 id = next, itemId = next, playbackFileId = next, episodeCardId = next,
                 mediaId = showId, catalogId = catalogId, currentTime = 0.0,
@@ -199,27 +247,13 @@ object ShowProgress {
     }
 
     /** The unfinished show row of each show the viewer is in the middle of. */
-    private fun openShows(rows: List<Row>, shows: Shows): Map<String, Row> {
-        val finishedAt = HashMap<String, Long>()
-        for (r in rows) {
-            if (!r.completed || !r.isSeries || r.isShowRow) continue
-            for (id in r.episodeIds + r.id) finishedAt[id] = maxOf(finishedAt[id] ?: 0L, r.at)
-        }
-        val open = HashMap<String, Row>()
-        for ((key, own) in shows.showRows) {
-            val top = own.first()
-            if (top.completed) continue
-            // Its episode was finished since (the show row could not be written): no card for it.
-            if (top.episodeIds.any { (finishedAt[it] ?: 0L) > top.at }) continue
-            open[key] = top
-        }
-        return open
-    }
+    private fun openShows(shows: Shows): Map<String, Row> =
+        shows.showRows.mapValues { (_, own) -> own.first() }.filterValues { !it.completed }
 
     /** Continue Watching: one row per show and per movie, newest activity first. Takes [currentRows]. */
     fun continueRows(records: List<ProgressRecord>): List<ProgressRecord> {
         val rows = records.map { Row(it) }
-        val open = openShows(rows, Shows(rows)).values.toHashSet()
+        val open = openShows(Shows(rows)).values.toHashSet()
         val done = rows.filter { it.completed && !it.isSeries }.mapTo(HashSet()) { it.id }
         val seen = HashSet<String>()
         return newestFirst(rows).filter { isCard(it, open, done, seen) }.map { it.record }
@@ -237,7 +271,7 @@ object ShowProgress {
         if (seriesId.isBlank()) return null
         val rows = records.map { Row(it) }
         val shows = Shows(rows)
-        return openShows(rows, shows)[shows.find(rawId(seriesId))]?.record
+        return openShows(shows)[shows.find(rawId(seriesId))]?.record
     }
 
     /** Watched marks and progress, by episode id and by file id. Once finished stays watched. */
@@ -246,36 +280,79 @@ object ShowProgress {
         for (r in newestFirst(records.map { Row(it) }).asReversed()) {
             val m = r.meta
             if (r.marked || (!r.isSeries && !m.type.isNullOrEmpty()) || r.isHandOver) continue
+            for (id in r.alsoWatched) out[id] = EpisodeState(watched = true)
             // A show marked watched before its next episode was begun says nothing about that episode.
             if (r.isShowRow && r.completed && r.position <= STARTED_SEC) continue
             val length = m.duration ?: 0.0
             val percent = m.progressPercent?.takeIf { it > 0 }?.toDouble()
                 ?: if (length > 0.0 && r.position > 0.0) r.position / length * 100 else null
+            val finished = r.completed || r.ended
             val ids = if (r.isShowRow) r.episodeIds else r.episodeIds + r.id
             for (id in ids.toSet()) {
                 out[id] = EpisodeState(
-                    watched = r.completed || m.watched == true || out[id]?.watched == true,
-                    percent = if (r.completed) null else percent,
+                    watched = finished || m.watched == true || out[id]?.watched == true,
+                    percent = if (finished) null else percent,
                 )
             }
         }
         return out
     }
 
-    /** The stored rows to delete when the viewer removes a Continue Watching card (its row's id). */
-    fun rowsToRemove(stored: List<ProgressRecord>, cardRowId: String): List<String> {
+    /**
+     * Where an episode's file starts, in seconds: its own row, or the show's when that is newer (the
+     * file's row is not written while its mark is unknown). 0 = from the start.
+     */
+    fun savedPosition(records: List<ProgressRecord>, fileId: String): Double {
+        val row = newestFirst(records.map { Row(it) }).firstOrNull { r ->
+            if (!r.isSeries) r.id == fileId
+            else r.pointed == fileId && (r.id == fileId || (r.isShowRow && !r.notStarted && !r.marked))
+        }
+        return if (row == null || row.completed || row.ended || row.position <= STARTED_SEC) 0.0 else row.position
+    }
+
+    /** `meta.alsoWatched` of the show's stored row, which every write of it carries on. */
+    fun alsoWatched(records: List<ProgressRecord>, seriesId: String): List<String> =
+        records.firstOrNull { it.mediaId == seriesId }?.let { Row(it) }?.takeIf { it.isSeries }?.alsoWatched.orEmpty()
+
+    /**
+     * @property remove rows to delete, in this order: the show's own first, for without one no other makes a card.
+     * @property write rows to write back finished: they hold a Watched mark.
+     */
+    data class Removal(val remove: List<String>, val write: List<ProgressRecord>)
+
+    /** What to do with the stored rows when the viewer removes a Continue Watching card (its row's id). */
+    fun removalOf(stored: List<ProgressRecord>, cardRowId: String): Removal {
         val card = continueRows(currentRows(stored)).firstOrNull { it.mediaId == cardRowId }?.let { Row(it) }
-        if (card == null || !card.isSeries) return listOf(cardRowId)
+            ?: return Removal(emptyList(), emptyList())
         val rows = stored.map { Row(it) }
+        if (!card.isSeries) {
+            // A movie's rows only: a series can have the same id.
+            val target = card.meta.id?.takeIf { it.isNotBlank() } ?: cardRowId
+            val ids = rows.filter { r ->
+                !r.isSeries && (r.id == cardRowId || target in listOf(r.id, r.meta.id, r.meta.itemId, r.meta.mediaId))
+            }
+            return Removal(ids.map { it.record.mediaId }, emptyList())
+        }
         val shows = Shows(rows)
         val key = shows.keyOf(card)
-        val ids = LinkedHashSet<String>()
-        // Older hand-over rows go too: without the show's row they say nothing any more.
-        for (h in shows.handOvers) if (h.key == key || h.row.title == card.title) ids.add(h.row.record.mediaId)
+        val handedOver = shows.handOvers.any { it.key == key }
+        val inProgress = !card.notStarted && !card.ended
+        val own = mutableListOf<String>()
+        val files = mutableListOf<String>()
+        val write = mutableListOf<ProgressRecord>()
         for (r in rows) {
-            if (!r.isSeries || r.isHandOver || r.completed || shows.keyOf(r) != key) continue
-            if (r.isShowRow || r.id == card.pointed || card.pointed in r.episodeIds) ids.add(r.record.mediaId)
+            if (!r.isSeries || r.isHandOver || r.marked || shows.keyOf(r) != key) continue
+            if (r.isShowRow) {
+                if (r.completed && !handedOver) continue
+                if (r.alsoWatched.isEmpty()) own += r.record.mediaId
+                else write += r.record.copy(progress = 0.0, completed = true, meta = r.meta.copy(currentTime = 0.0, ended = null).toJson())
+            } else if (inProgress && !r.completed && (r.id == card.pointed || r.pointed == card.pointed)) {
+                if (r.meta.watched != true) files += r.record.mediaId
+                else write += r.record.copy(
+                    progress = r.meta.duration?.takeIf { it > 0 } ?: r.record.progress, completed = true, meta = r.meta.copy(watched = null).toJson(),
+                )
+            }
         }
-        return ids.toList()
+        return Removal(own + files, write.map { it.copy(updatedAt = null, backdropPath = null) })
     }
 }
