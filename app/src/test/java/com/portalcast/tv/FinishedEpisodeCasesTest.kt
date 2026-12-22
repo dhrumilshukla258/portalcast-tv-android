@@ -146,7 +146,13 @@ class FinishedEpisodeCasesTest {
             if (before != null && !oldServer) {
                 val handedOver = had?.type == "series" && before.progress <= 2 && had.itemId == record.mediaId &&
                     !had.playbackFileId.isNullOrEmpty() && had.playbackFileId != had.itemId
-                if (!record.completed && (before.completed || had?.watched == true || handedOver)) meta = JsonObject(meta + ("watched" to JsonPrimitive(true)))
+                val mark = before.completed || had?.watched == true || handedOver
+                if (mark && !record.completed) meta = JsonObject(meta + ("watched" to JsonPrimitive(true)))
+                val new = record.parsedMeta
+                val card = had?.episodeCardId
+                if (mark && card != null && new?.episodeCardId == null && !had.itemId.isNullOrEmpty() && new?.itemId == had.itemId) {
+                    meta = JsonObject(meta + ("episodeCardId" to JsonPrimitive(card)))
+                }
                 val also = had?.alsoWatched.orEmpty()
                 if (also.isNotEmpty()) meta = JsonObject(meta + ("alsoWatched" to JsonArray((also + record.parsedMeta?.alsoWatched.orEmpty()).distinct().map { JsonPrimitive(it) })))
             }

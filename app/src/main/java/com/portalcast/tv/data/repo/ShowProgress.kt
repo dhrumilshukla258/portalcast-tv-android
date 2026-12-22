@@ -192,6 +192,8 @@ object ShowProgress {
                     id = file, itemId = file, playbackFileId = file, mediaId = showId, catalogId = catalogId,
                     type = "series", is_series = 1, title = m.title, name = m.name,
                     seasonId = m.seasonId, categoryId = m.categoryId, timestamp = m.timestamp,
+                    // Kept by the server: the finished file's episode.
+                    episodeCardId = m.episodeCardId.takeIf { file == finished },
                 )
                 added += h.row.record.copy(completed = true, meta = meta.toJson())
             }
@@ -276,10 +278,13 @@ object ShowProgress {
     fun keepMarks(before: ProgressRecord, after: ProgressRecord): ProgressRecord {
         val old = Row(before)
         val new = Row(after)
-        val watched = !new.completed && !new.isShowRow && (old.completed || old.meta.watched == true)
+        val mark = !new.isShowRow && (old.completed || old.meta.watched == true)
+        val watched = mark && !new.completed
+        // The episode the mark belongs to, when the newer row is about the same file and does not say.
+        val card = old.meta.episodeCardId.takeIf { mark && new.meta.episodeCardId.isNullOrBlank() && new.itemId == old.itemId } ?: new.meta.episodeCardId
         val also = (old.alsoWatched + new.alsoWatched).distinct()
-        if (!watched && also.isEmpty()) return after
-        return after.copy(meta = new.meta.copy(watched = if (watched) true else new.meta.watched, alsoWatched = also.ifEmpty { null }).toJson())
+        if (!watched && card == new.meta.episodeCardId && also.isEmpty()) return after
+        return after.copy(meta = new.meta.copy(watched = if (watched) true else new.meta.watched, episodeCardId = card, alsoWatched = also.ifEmpty { null }).toJson())
     }
 
     /**
@@ -291,7 +296,7 @@ object ShowProgress {
         if (now == null || now.at <= at) return kept
         val merged = keepMarks(kept, now.record.copy(updatedAt = null, backdropPath = null))
         val marks = Row(merged)
-        return merged.takeUnless { marks.meta.watched == now.meta.watched && marks.alsoWatched.size == now.alsoWatched.size }
+        return merged.takeUnless { marks.meta.watched == now.meta.watched && marks.meta.episodeCardId == now.meta.episodeCardId && marks.alsoWatched.size == now.alsoWatched.size }
     }
 
     /** `meta.alsoWatched` of the show's stored row, which every write of it carries on. */

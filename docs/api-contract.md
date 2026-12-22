@@ -398,7 +398,8 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
     for it until its position is known. Playback waits 5 s for it; one that comes later is kept until
     playback has passed it.
   - The server keeps marks too (since 2026-12-22): a row that was `completed` or `watched` stays
-    `watched: true` while in progress, `alsoWatched` keeps the union. On a show row `watched` says
+    `watched: true` while in progress, `alsoWatched` keeps the union,
+    and a watched row keeps its `episodeCardId` when an older app saves the same file without one. On a show row `watched` says
     nothing about its episode.
   - A file whose id is the series id has only the show row; every write of that row carries its mark on
     in `alsoWatched` (episode and file ids).
