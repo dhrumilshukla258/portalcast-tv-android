@@ -33,6 +33,8 @@ object Copy {
         const val WHATS_NEW = "What's new"
         const val CLEAR_FILTERS = "Clear filters"
         const val NO_MATCH = "Nothing matches these filters."
+        const val NO_LANGUAGE = "No language"
+        fun imdbAtLeast(rating: String) = "IMDb $rating+"
         fun availableVersions(count: Int) = "Available in $count versions. Pick one:"
         fun becauseYouWatched(title: String) = "Because you watched $title"
         fun couldntOpen(title: String) = "Couldn't open \"$title\""

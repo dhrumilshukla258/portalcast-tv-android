@@ -717,14 +717,9 @@ private fun FilterGridContent(
     onOpen: (MediaItem) -> Unit,
     onNearEnd: () -> Unit,
 ) {
-    val label = listOfNotNull(
-        (grid.query.genres + grid.query.notGenres.map { "not $it" }).takeIf { it.isNotEmpty() }?.joinToString(" + "),
-        grid.query.country,
-        grid.query.language,
-    ).joinToString(" · ")
     Column(Modifier.fillMaxSize()) {
         Text(
-            if (grid.loading) label else "$label  (${grid.total})",
+            grid.query.filterLine(grid.total.takeUnless { grid.loading || grid.error != null }),
             style = MaterialTheme.typography.titleMedium,
             color = AppColors.TextMuted,
             modifier = Modifier.padding(horizontal = 48.dp, vertical = 8.dp),

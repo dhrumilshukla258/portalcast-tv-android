@@ -1,0 +1,14 @@
+{
+  "about": "The line above filtered titles: what is set, in the filter panel's order (genre, language, country, channel, mood, IMDb rating), then how many titles once that is known. The same file is in portalcast-webui tests/shared-cases and portalcast-tv-android app/src/test/resources/shared-cases; both repos' tests run it.",
+  "cases": [
+    { "language": "hi", "total": 12, "line": "Hindi (12)" },
+    { "language": "hi", "total": null, "line": "Hindi" },
+    { "imdb": "7", "total": 12, "line": "IMDb 7+ (12)" },
+    { "mood": "Feel-good", "total": 3, "line": "Feel-good (3)" },
+    { "channel": "Star Example", "total": 0, "line": "Star Example (0)" },
+    { "language": "cn", "total": 1, "line": "Cantonese (1)" },
+    { "language": "xx", "total": 1, "line": "No language (1)" },
+    { "genres": ["Drama", "Crime"], "notGenres": ["Horror"], "total": 1234, "line": "Drama, Crime, not Horror (1234)" },
+    { "genres": ["Drama"], "language": "ta", "country": "India", "channel": "Star Example", "mood": "Dark", "imdb": "8", "total": 5, "line": "Drama · Tamil · India · Star Example · Dark · IMDb 8+ (5)" }
+  ]
+}

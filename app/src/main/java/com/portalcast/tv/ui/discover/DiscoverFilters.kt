@@ -100,7 +100,7 @@ internal fun DiscoverQuery?.activeCount(): Int = if (this == null) 0 else
 /** "hi" -> "Hindi"; unknown codes stay as they are. */
 internal fun languageName(code: String): String {
     // TMDB's own codes that are not ISO 639: "cn" is Cantonese (Mandarin/Chinese is "zh").
-    when (code.lowercase()) { "cn" -> return "Cantonese"; "xx" -> return "No language" }
+    when (code.lowercase()) { "cn" -> return "Cantonese"; "xx" -> return Copy.Discover.NO_LANGUAGE }
     if (code.length !in 2..3) return code
     val name = Locale(code).getDisplayLanguage(Locale.ENGLISH)
     return if (name.isBlank() || name.equals(code, ignoreCase = true)) code else name
@@ -110,6 +110,15 @@ private fun displayValue(dim: FilterDim, value: String): String = when (dim) {
     FilterDim.Language -> languageName(value)
     FilterDim.Imdb -> "$value+"
     else -> value
+}
+
+/** The line above filtered titles: what is set, in the panel's order, and how many ([total] null: not known yet). */
+internal fun DiscoverQuery.filterLine(total: Int?): String {
+    val set = FilterDim.entries.mapNotNull { dim ->
+        // A bare "7+" says nothing without the panel's label beside it.
+        valueOf(dim)?.let { if (dim == FilterDim.Imdb) Copy.Discover.imdbAtLeast(it) else displayValue(dim, it) }
+    }.joinToString(" · ")
+    return if (total == null) set else "$set ($total)"
 }
 
 /** The selector buttons for the header. [focus] lets the screen put focus back after a pick. */
