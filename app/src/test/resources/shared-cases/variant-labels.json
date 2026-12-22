@@ -1,0 +1,17 @@
+{
+  "about": "A version's label split for display: primary text and chips (kind quality or subtitles). Taken from the Android TV app's VariantLabels (VariantLabelsTest). The same file is in portalcast-webui tests/shared-cases and portalcast-tv-android app/src/test/resources/shared-cases; both repos' tests run it.",
+  "cases": [
+    { "label": "Hindi (+ English Subtitles) 4K HDR", "primary": "Hindi", "chips": [["English subs", "subtitles"], ["4K", "quality"], ["HDR", "quality"]] },
+    { "label": "Original Audio (English Subtitles)", "primary": "Original Audio", "chips": [["English subs", "subtitles"]] },
+    { "label": "Marathi 1080p", "primary": "Marathi", "chips": [["1080p", "quality"]] },
+    { "label": "Hindi Dual Audio WEB-DL", "primary": "Hindi", "chips": [["Dual Audio", "quality"], ["WEB-DL", "quality"]] },
+    { "label": "4K HDR", "primary": "4K HDR", "chips": [] },
+    { "label": "Narco Sub", "primary": "Narco Sub", "chips": [] },
+    { "label": "The Batman HD", "primary": "The Batman", "chips": [["HD", "quality"]] },
+    { "label": "Shadow", "primary": "Shadow", "chips": [] },
+    { "label": null, "primary": "Version", "chips": [] },
+    { "label": "  ", "primary": "Version", "chips": [] },
+    { "label": "Local · Malayalam, English 4K HDR10", "primary": "Local · Malayalam, English", "chips": [["4K", "quality"], ["HDR10", "quality"]] },
+    { "label": "Local 1080p", "primary": "Local", "chips": [["1080p", "quality"]] }
+  ]
+}

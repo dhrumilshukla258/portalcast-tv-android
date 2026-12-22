@@ -1,9 +1,8 @@
 # Server contract for the Android TV client
 
 What `portalcast-server` requires of a first-party client on the `/api/v2/*`
-surface. Derived 2026-10-18 from the server code and from the webui, which is
-the reference client. Where the server docs and code disagreed, this file
-follows the **code**. File references are into `portalcast-server/src` (S) and
+surface. Where the server docs and code disagree, this file follows the
+**code**. The webui is the reference client. File references are into `portalcast-server/src` (S) and
 `portalcast-webui/src` (W).
 
 Read this before touching anything under `data/`. The Kotlin models in
@@ -25,7 +24,7 @@ Read this before touching anything under `data/`. The Kotlin models in
   on both OkHttp and the ExoPlayer data source. Those tokens make the server
   ignore `proxy=1` on live streams (S `routes/streaming/live.ts:316-318`).
   Use `PortalcastTV/<version> (Android <sdk>)`.
-- Response headers from servers since 2026-10-21 (S `infra/httpCaching.ts`):
+- Response headers (S `infra/httpCaching.ts`):
   every `/api` answer carries `X-IPTV: online|offline` (read in a network
   interceptor in `AppContainer`, `IptvStatus.report`; `/api/v2/health/iptv` is
   asked only after 5 quiet minutes). Stable reads (facets, details, Discover
@@ -65,7 +64,7 @@ Read this before touching anything under `data/`. The Kotlin models in
   expiry). After 180 days the device must pair again.
 - Refresh errors: 400 missing, 401 `Invalid or expired refresh token` or
   `User is disabled or does not exist`. Not rate limited.
-- There is **no logout endpoint**; logout is clearing local storage.
+- `POST /api/auth/logout` body `{ refreshToken }` revokes that refresh token's session. The app calls it on sign-out, then clears local storage; older servers answer 404 and that is ignored.
 - Store `accessToken`, `refreshToken`, `refreshIssuedAt`, `user{id,email,name,role,avatarUrl}`.
 - Refresh strategy: an OkHttp `Authenticator` that refreshes once on 401
   (single-flight, queue concurrent requests), **plus** proactive refresh when
@@ -100,7 +99,7 @@ Read this before touching anything under `data/`. The Kotlin models in
 - Errors: 400 missing fields or "Please log in using Google Sign-In",
   401 bad credentials, 403 pending approval or disabled.
 - Rate limit: **5 per 5 min per IP**, then 429. Never auto-retry a login.
-- Google sign-in is out of scope for v1.
+- Google sign-in is not supported.
 
 ### 2.5 Profile
 
@@ -143,14 +142,13 @@ treat 403 on these four routes as "cold".)
   for that long.
 - **Play a channel = play `cmd` as HLS.** Do not call `/api/v2/channel-link`.
 - Catchup (Stalker only): append `&start_time=<n>&end_time=<n>` to `cmd`
-  (server then 302s to the portal). On Xtream the params are ignored. v1
-  does not implement catchup.
+  (server then 302s to the portal). On Xtream the params are ignored. The app does not implement catchup.
 
 ### 3.2 Movies
 
 - `GET /api/v2/movie-groups` → envelope, `data` = groups as in 3.1.
   Prepend a synthetic `{ id: "*", title: "All" }` like the webui.
-- `GET /api/v2/movies?category=<id|*>&page=<1..>&search=<q>&sort=<alphabetic|latest>&pageAtaTime=1`
+- `GET /api/v2/movies?category=<id|*>&page=<1..>&search=<q>&sort=<latest|alphabetic>&pageAtaTime=1`
   → envelope, `data` = list items:
   `id: string, stream_id: number, name, screenshot_uri, year, rating, rating_imdb,
   added, category_id, description, actors, director, genres_str, country, duration,
@@ -240,8 +238,6 @@ returns `/api/local/stream?t=` (progressive, range requests). Treat these ids as
   tolerate 404 (fall back to `isPortal`-derived `"stalker_unknown"`).
   Never call `/api/config`.
 - `GET /api/v2/expiry` → `{ success, expiry: string|null }` (display as-is).
-- `GET /api/carousel` → `CarouselSlide[]` (`title, description, imageUrl,
-  actionType: none|play|details, mediaType, mediaId, order`). Optional for v1.
 - Discover (page size 40):
   - `GET /api/v2/discover/facets?type=movie|series` → `{ genres, countries, themes, languages }`, each `[{ value, count }]`.
   - `GET /api/v2/discover/browse?type=&genre=a,b&country=&language=&theme=&page=` → `{ data, page, total_items }`.
@@ -253,7 +249,7 @@ returns `/api/local/stream?t=` (progressive, range requests). Treat these ids as
     backdrop_path?, backdrop_hd_path?, year, genres_str, country, category?, actors?, director? }`.
   - To open one: strip the prefix, call `/movies` or `/series` with
     `movieId=<raw>&category=<item.category ?: *>`; if empty, retry with `*`.
-- Subtitles (phase 3): `GET /api/v2/subtitles/search?title&year&season&episode&lang&t`
+- Subtitles: `GET /api/v2/subtitles/search?title&year&season&episode&lang&t`
   → `{ results: [{ id, fileId, downloadId, source, language, releaseName, downloadCount, exactMatch?, kept?, keptDelayMs? }] }`;
   `t` is the playing stream's token. `kept` (servers from 2026-11-04) = viewers who kept that
   file on for this very movie/episode; those come first, and `keptDelayMs` is the timing they
@@ -264,6 +260,23 @@ returns `/api/local/stream?t=` (progressive, range requests). Treat these ids as
   timing untouched for a minute). The item comes from `t` (must be the caller's own stream);
   the file must have been downloaded through the server (else 404). One choice per viewer,
   title and language; the latest wins. Older servers: 404, ignore.
+
+### 3.7 Other routes the app uses
+
+All Bearer. Shapes are in `data/model/`; Kotlin names in `ApiService.kt`.
+
+| Route | Use |
+|---|---|
+| `GET /api/user/list`, `/list/ids`; `PUT`/`DELETE /api/user/list/<id>` | My List (cards, ids, add, remove); `<id>` is `movie_<n>` or `series_<n>` |
+| `PUT`/`DELETE /api/user/watched/<id>`; `GET /api/user/watched` | Mark as watched; the Watched section |
+| `PUT`/`DELETE /api/user/hidden/<id>`; `GET /api/user/hidden`, `/hidden/cards` | Not interested; the section |
+| `GET /api/v2/discover/similar?id=` | More Like This |
+| `GET /api/v2/discover/details?id=` or `type=&raw=` | Detail page data (tagline, age rating, cast with photos) |
+| `GET /api/v2/people?role=&page=[&kind=]`, `/search/people?q=&limit=`, `/people/<id>` | Cast tab, people search, a person's page |
+| `GET /api/v2/sports?days=`, `/sports/leagues` | Sports schedule with guide-matched channels |
+| `GET /api/v2/health/iptv` | Whether the server can reach the provider (offline mode) |
+| `GET /api/media/info?t=` | A library file's tracks and external subtitle files |
+| `GET`/`PUT`/`DELETE /api/user/opensubtitles`, `PUT`/`DELETE /api/user/subdl` | The viewer's own subtitle accounts (Settings) |
 
 ## 4. Images
 
@@ -292,8 +305,8 @@ URLs come through absolute and load directly. Never use `stream_icon` or
 - Recovery: on 401/403 refetch `/api/v2/channels` (new tokens) and restart.
   On 404/502 retry with backoff (1 s, 2 s, 4 s, cap 5 s, max 10).
 - Alternative `proxy=0` (direct 302 to the CDN) saves server bandwidth but
-  needs `allowCrossProtocolRedirects` and loses admin tracking. v1 keeps
-  `proxy=1`; make it a setting later.
+  needs `allowCrossProtocolRedirects` and loses admin tracking. The default is `proxy=1`;
+  Settings has a "direct live streams" switch (`LocalPrefs.directLiveStreams`).
 
 ### 5.2 VOD (`/api/proxy?t=`)
 
@@ -364,7 +377,9 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
   Discover recommendations read `meta.progressPercent`, `meta.duration`,
   `meta.catalogId`, `meta.type`.
 
-### 6.3 Socket.IO (phase 3)
+### 6.3 Socket.IO (not used by this app)
+
+The app has no socket client. The protocol is listed so a future client can use it.
 
 - socket.io-client-java 2.x, default path and namespace, `transports: [websocket]`,
   no handshake auth.
@@ -377,7 +392,7 @@ Saved at most every 30 s while playing (`DefaultProgressReporter`), and not when
     edited the active profile: re-read provider-key, groups, channels, EPG,
     categories, and drop in-memory caches.
 - Casting events exist (`register`, `receive_cast_command`) and are unauthenticated.
-  Out of scope until phase 4.
+  Not used.
 
 ## 7. Known server-side quirks the client must tolerate
 

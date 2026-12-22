@@ -1,0 +1,33 @@
+{
+  "about": "Episodes in the order a season shows them: by the number in the name (S01E04, Episode 4., Ep 4, 4.), else episodeNum, else the place in the list (1-based); equal numbers keep the list order. Always sorted, however many were loaded. Taken from the Android TV app's EpisodeInfo.sortEpisodes (EpisodeInfoTest). The same file is in portalcast-webui tests/shared-cases and portalcast-tv-android app/src/test/resources/shared-cases; both repos' tests run it.",
+  "cases": [
+    {
+      "name": "newest first becomes ascending",
+      "episodes": [
+        { "name": "Episode 13. Title 13" }, { "name": "Episode 12. Title 12" }, { "name": "Episode 11. Title 11" }, { "name": "Episode 10. Title 10" },
+        { "name": "Episode 9. Title 9" }, { "name": "Episode 7. Title 7" }, { "name": "Episode 6. Title 6" }, { "name": "Episode 5. Title 5" }
+      ],
+      "order": ["Episode 5. Title 5", "Episode 6. Title 6", "Episode 7. Title 7", "Episode 9. Title 9", "Episode 10. Title 10", "Episode 11. Title 11", "Episode 12. Title 12", "Episode 13. Title 13"]
+    },
+    {
+      "name": "other name forms and episodeNum",
+      "episodes": [{ "name": "3. Third" }, { "name": "Some Title", "episodeNum": 5 }, { "name": "S01E04 The Pilot" }, { "name": "Ep 7 - Night" }],
+      "order": ["3. Third", "S01E04 The Pilot", "Some Title", "Ep 7 - Night"]
+    },
+    {
+      "name": "episodes without a number take their place in the list",
+      "episodes": [{ "name": "Episode 3. x" }, { "name": "Unnamed" }, { "name": "Episode 1. y" }],
+      "order": ["Episode 1. y", "Unnamed", "Episode 3. x"]
+    },
+    {
+      "name": "a list with no numbers stays as listed",
+      "episodes": [{ "name": "C" }, { "name": "B" }, { "name": "A" }],
+      "order": ["C", "B", "A"]
+    },
+    {
+      "name": "equal numbers keep the list order",
+      "episodes": [{ "name": "S01E02 a" }, { "name": "Episode 2. b" }, { "name": "Episode 1. c" }],
+      "order": ["Episode 1. c", "S01E02 a", "Episode 2. b"]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "about": "Holding Left/Right in the player: video time (ms) moved for sinceLastMs of real time, heldMs into the hold, in a title durationMs long. Taken from the Android TV app's PlayerViewModel.scrubStepMs (ScrubSpeedTest). The same file is in portalcast-webui tests/shared-cases and portalcast-tv-android app/src/test/resources/shared-cases; both repos' tests run it. Values chosen exact in 32-bit floats.",
+  "cases": [
+    { "name": "start of a hold is 30x", "durationMs": 7200000, "heldMs": 0, "sinceLastMs": 50, "stepMs": 1500 },
+    { "name": "halfway up the ramp", "durationMs": 7200000, "heldMs": 1500, "sinceLastMs": 50, "stepMs": 10125 },
+    { "name": "top speed of a 2 hour film is 720x", "durationMs": 7200000, "heldMs": 3000, "sinceLastMs": 50, "stepMs": 36000 },
+    { "name": "and no faster after that", "durationMs": 7200000, "heldMs": 60000, "sinceLastMs": 50, "stepMs": 36000 },
+    { "name": "a short title still moves at least 120x", "durationMs": 1200000, "heldMs": 10000, "sinceLastMs": 50, "stepMs": 6000 },
+    { "name": "a late key repeat counts at most a quarter second", "durationMs": 7200000, "heldMs": 5000, "sinceLastMs": 2000, "stepMs": 180000 },
+    { "name": "a clock that went backwards moves nothing", "durationMs": 7200000, "heldMs": 5000, "sinceLastMs": -5, "stepMs": 0 }
+  ]
+}

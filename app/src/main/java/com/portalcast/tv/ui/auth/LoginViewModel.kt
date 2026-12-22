@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.auth
 
+import com.portalcast.tv.ui.Copy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.portalcast.tv.data.net.ApiError
@@ -38,7 +39,7 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
         if (!s.canSubmit) return
         val email = s.email.trim()
         if (email.isEmpty() || s.password.isEmpty()) {
-            _state.update { it.copy(error = "Enter your email and password.") }
+            _state.update { it.copy(error = Copy.SignIn.ENTER_BOTH) }
             return
         }
         _state.update { it.copy(busy = true, error = null) }
@@ -51,9 +52,9 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
     }
 
     private fun messageFor(e: Throwable): String = when (e) {
-        is ApiError.Unauthorized -> "Wrong email or password"
-        is ApiError.Forbidden -> e.message?.takeIf { it.isNotBlank() } ?: "Your account can't sign in right now."
-        is ApiError.RateLimited -> "Too many attempts, wait 5 minutes"
+        is ApiError.Unauthorized -> Copy.SignIn.WRONG_LOGIN
+        is ApiError.Forbidden -> e.message?.takeIf { it.isNotBlank() } ?: Copy.SignIn.CANT_SIGN_IN
+        is ApiError.RateLimited -> Copy.SignIn.TOO_MANY_ATTEMPTS
         else -> e.userMessage()
     }
 }

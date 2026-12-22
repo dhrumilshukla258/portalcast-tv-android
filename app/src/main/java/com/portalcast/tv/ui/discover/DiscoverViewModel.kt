@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.discover
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -258,12 +259,12 @@ class DiscoverViewModel(
             add(DiscoverRow(homeKey(r.key), RowKind.Recommended, r.title, items = unique(r.data), page = 1, requested = true))
         }
         rec?.let { r ->
-            val title = r.basedOnTitle?.takeIf { it.isNotBlank() }?.let { "Because you watched $it" } ?: "Recommended for you"
+            val title = r.basedOnTitle?.takeIf { it.isNotBlank() }?.let { Copy.Discover.becauseYouWatched(it) } ?: Copy.Discover.RECOMMENDED
             add(DiscoverRow(KEY_RECOMMENDED, RowKind.Recommended, title, items = unique(r.data), page = 1, requested = true))
         }
         if (whatsNew != null && whatsNew.isNotEmpty()) {
             val more = browse?.hasMore(whatsNew.size) ?: ((totalItems ?: 0) > whatsNew.size)
-            add(DiscoverRow(KEY_WHATS_NEW, RowKind.WhatsNew, "What's new", items = unique(whatsNew), page = 1, hasMore = more, requested = true))
+            add(DiscoverRow(KEY_WHATS_NEW, RowKind.WhatsNew, Copy.Discover.WHATS_NEW, items = unique(whatsNew), page = 1, hasMore = more, requested = true))
         }
     }
 

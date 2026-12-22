@@ -16,7 +16,7 @@ class DefaultSeriesRepository(
     disk: DiskCache? = null,
 ) : SeriesRepository {
 
-    // Lists, seasons and episode pages are cached for 15 min per session (see
+    // Lists, seasons and episode pages are cached for 10 min per session (see
     // KeyedSessionCache); episode-file resolution never is (fresh stream links).
     // Also kept in storage (DiskCache): after a restart shown at once, then checked with the server.
     private val groupsCache = SessionCache(session, ttlMs = KeyedSessionCache.DEFAULT_TTL_MS, stored = disk?.let { Stored(it, NS, "groups", ListSerializer(ChannelGroup.serializer())) })

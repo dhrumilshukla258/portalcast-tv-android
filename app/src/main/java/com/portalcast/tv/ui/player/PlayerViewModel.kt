@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.player
 
+import com.portalcast.tv.ui.Copy
 import com.portalcast.tv.ui.series.EpisodeInfo
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
@@ -919,12 +920,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         httpCode == 401 || httpCode == 403 -> "Stream authorization expired (HTTP $httpCode)"
         // The server answers 404 "Failed to fetch stream" / 500 "Failed to generate URL" when the
         // provider no longer serves this title or channel: say so in plain words.
-        httpCode == 404 -> if (session is PlaybackSession.Live) "This channel isn't available from your provider right now." else "This title isn't available from your provider right now."
-        httpCode != null && httpCode >= 500 -> "Your provider couldn't start this stream (error $httpCode). Try again later."
+        httpCode == 404 -> if (session is PlaybackSession.Live) Copy.Player.CHANNEL_UNAVAILABLE else Copy.Player.TITLE_UNAVAILABLE
+        httpCode != null && httpCode >= 500 -> Copy.Player.providerFailed(httpCode)
         t is ApiError -> t.message ?: "Request failed"
         t is PlaybackException -> when (t.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Network error while streaming"
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> Copy.Player.NETWORK
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "The stream could not be parsed"
             else -> t.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase().replaceFirstChar { c -> c.uppercase() }

@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.discover
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +51,7 @@ class DiscoverOpener(private val discover: DiscoverRepository, private val scope
     private suspend fun resolve(item: MediaItem) {
         discover.openItem(item).fold(
             { r -> _state.update { it.copy(resolving = false, navigation = r to ((r.discoverType ?: item.discoverType) == "series")) } },
-            { _ -> _state.update { it.copy(resolving = false, openError = "Couldn't open \"${item.displayTitle}\"") } },
+            { _ -> _state.update { it.copy(resolving = false, openError = Copy.Discover.couldntOpen(item.displayTitle)) } },
         )
     }
 }

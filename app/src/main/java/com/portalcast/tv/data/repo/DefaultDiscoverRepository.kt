@@ -24,7 +24,7 @@ class DefaultDiscoverRepository(
     disk: DiskCache? = null,
 ) : DiscoverRepository {
 
-    // Discover data only changes when the server re-enriches: cache it for 15 min per
+    // Discover data only changes when the server re-enriches: cache it for 10 min per
     // session so switching tabs or coming back from a title is instant. Recommendations
     // are per user but just as stable over that window.
     private val facetsCache = KeyedSessionCache<String, DiscoverFacets>(session, maxEntries = 4)

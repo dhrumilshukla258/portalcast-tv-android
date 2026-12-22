@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.discover
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -277,7 +278,7 @@ internal fun BoxScope.FilterMenu(
             for (s in sources) PanelRow(label = s.label, detail = s.detail, chevron = true, onClick = s.onClick)
             if (anySet) {
                 Spacer(Modifier.height(12.dp))
-                PanelRow(label = "Clear filters", onClick = onClear)
+                PanelRow(label = Copy.Discover.CLEAR_FILTERS, onClick = onClear)
             }
         }
     }

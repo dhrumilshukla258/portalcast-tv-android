@@ -97,7 +97,7 @@ internal class KeyedSessionCache<K : Any, V : Any>(
     }
 
     companion object {
-        const val DEFAULT_TTL_MS = 15 * 60 * 1000L
+        const val DEFAULT_TTL_MS = 10 * 60 * 1000L
         const val DEFAULT_MAX_ENTRIES = 150
     }
 }

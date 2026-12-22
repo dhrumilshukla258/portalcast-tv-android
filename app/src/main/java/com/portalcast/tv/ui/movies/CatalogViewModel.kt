@@ -20,6 +20,7 @@ enum class CatalogSort(val param: String, val label: String) {
     LATEST("latest", "Latest"),
     ALPHABETIC("alphabetic", "A–Z");
 
+    /** The other one: the web app has the same two (a Stalker portal knows no third). */
     fun toggled(): CatalogSort = if (this == LATEST) ALPHABETIC else LATEST
 }
 

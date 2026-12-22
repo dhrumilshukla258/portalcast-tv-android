@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.auth
 
+import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -136,7 +137,7 @@ private fun QrPanel(state: PairingState) {
 @Composable
 private fun CodePanel(state: PairingState) {
     when (state) {
-        PairingState.Loading -> Text("Generating code…", style = MaterialTheme.typography.titleLarge, color = AppColors.TextMuted)
+        PairingState.Loading -> Text(Copy.SignIn.GENERATING_CODE, style = MaterialTheme.typography.titleLarge, color = AppColors.TextMuted)
         is PairingState.Showing -> {
             Text("Your code", style = MaterialTheme.typography.labelLarge, color = AppColors.TextMuted)
             Spacer(Modifier.height(8.dp))
@@ -150,10 +151,10 @@ private fun CodePanel(state: PairingState) {
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
-            Text("Waiting for approval…", style = MaterialTheme.typography.bodyLarge, color = AppColors.TextMuted)
+            Text(Copy.SignIn.WAITING_FOR_APPROVAL, style = MaterialTheme.typography.bodyLarge, color = AppColors.TextMuted)
         }
         PairingState.Expired -> Text(
-            "This code has expired.",
+            Copy.SignIn.CODE_EXPIRED,
             style = MaterialTheme.typography.titleLarge,
             color = AppColors.Error,
             textAlign = TextAlign.Center,
@@ -179,7 +180,7 @@ private fun Actions(
     ) {
         if (needsNewCode) {
             TvButton(
-                text = "Generate new code",
+                text = Copy.SignIn.GENERATE_NEW_CODE,
                 onClick = onRegenerate,
                 style = TvButtonStyle.Primary,
                 modifier = Modifier.fillMaxWidth().focusRequester(firstAction),

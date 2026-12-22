@@ -313,6 +313,6 @@ class SeriesDetailViewModel(
         if (seriesNumber != null) this else copy(seriesNumber = SeriesProgress.seasonNumber(season, index.coerceAtLeast(0)))
 
     companion object {
-        const val MAX_EPISODE_PAGES = 10
+        const val MAX_EPISODE_PAGES = 15
     }
 }
