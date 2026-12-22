@@ -6,6 +6,7 @@ import android.graphics.drawable.Drawable
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
@@ -49,7 +50,9 @@ class MainActivity : ComponentActivity() {
         // Every time the app is opened (owner, 2026-10-24: also after exiting with Back, when the
         // process lived on): a new screen, not one Android restores (savedInstanceState), which
         // is a return to where the viewer was (Home button, a background restart).
-        val playIntro = Build.VERSION.SDK_INT >= 25 && savedInstanceState == null
+        // Not with the system's "Remove animations", which sets the animation speed to 0.
+        val animations = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+        val playIntro = Build.VERSION.SDK_INT >= 25 && savedInstanceState == null && animations
         appReady.value = !playIntro
         appContainer.themeSync.start(lifecycleScope)
         setContent {

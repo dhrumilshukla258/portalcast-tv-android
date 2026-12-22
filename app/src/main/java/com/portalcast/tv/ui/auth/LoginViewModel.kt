@@ -26,6 +26,8 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
         val signedIn: Boolean = false,
     ) {
         val canSubmit: Boolean get() = !busy && !signedIn
+        /** Under a wrong sign-in: the way for an account without a password. */
+        val hint: String? get() = Copy.SignIn.NO_PASSWORD.takeIf { error == Copy.SignIn.WRONG_LOGIN }
     }
 
     private val _state = MutableStateFlow(State())

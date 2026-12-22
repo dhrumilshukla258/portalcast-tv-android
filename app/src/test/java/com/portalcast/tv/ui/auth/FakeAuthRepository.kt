@@ -31,6 +31,8 @@ class FakeAuthRepository : AuthRepository {
     var maxPollsInFlight = 0
         private set
 
+    var loginResult: Result<Unit> = Result.success(Unit)
+
     var acceptCalls = 0
         private set
 
@@ -68,7 +70,7 @@ class FakeAuthRepository : AuthRepository {
         session.value = Session(accessToken, refreshToken, 0L, user)
     }
 
-    override suspend fun loginWithPassword(email: String, password: String): Result<Unit> = error("not scripted")
+    override suspend fun loginWithPassword(email: String, password: String): Result<Unit> = loginResult
     override suspend fun refreshProfile(): Result<UserDto> = error("not scripted")
     override suspend fun logout() {
         session.value = null

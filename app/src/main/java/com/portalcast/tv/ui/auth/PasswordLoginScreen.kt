@@ -4,6 +4,7 @@ import com.portalcast.tv.ui.Copy
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,16 +16,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import com.portalcast.tv.appContainer
 import com.portalcast.tv.ui.components.ErrorText
 import com.portalcast.tv.ui.components.TvButton
 import com.portalcast.tv.ui.components.TvButtonStyle
 import com.portalcast.tv.ui.components.TvTextField
+import com.portalcast.tv.ui.theme.AppColors
 
 /**
  * Email + password sign-in. Success is not handled here: the session appears and the
@@ -72,6 +77,9 @@ fun PasswordLoginScreen(onUsePairing: () -> Unit) {
         )
         Spacer(Modifier.height(16.dp))
         ErrorText(state.error, Modifier.fillMaxWidth())
+        state.hint?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        }
         if (state.error != null) Spacer(Modifier.height(16.dp))
         TvButton(
             text = when {

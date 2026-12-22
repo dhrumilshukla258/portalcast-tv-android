@@ -57,6 +57,8 @@ object Copy {
     object SignIn {
         const val ENTER_BOTH = "Enter your email and password."
         const val WRONG_LOGIN = "Wrong email or password"
+        /** After any wrong sign-in (signed up with Google?): it says nothing about the account. */
+        const val NO_PASSWORD = "No password? Sign in with the code and your phone."
         const val CANT_SIGN_IN = "Your account can't sign in right now."
         const val TOO_MANY_ATTEMPTS = "Too many attempts, wait 5 minutes"
         const val GENERATING_CODE = "Generating code…"
