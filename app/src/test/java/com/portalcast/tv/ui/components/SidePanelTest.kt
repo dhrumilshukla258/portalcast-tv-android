@@ -41,7 +41,7 @@ class SidePanelTest {
         val screen = rule.onNodeWithTag("screen").getBoundsInRoot()
         val panel = rule.onNodeWithTag("panel").getBoundsInRoot()
         assertEquals("flush with the right edge", screen.right, panel.right)
-        assertEquals("460 wide", 460f, (panel.right - panel.left).value, 0.5f)
+        assertEquals("468 wide", 468f, (panel.right - panel.left).value, 0.5f)
         assertEquals("under the bar, down to the bottom", 60f, panel.top.value, 0.5f)
         assertEquals(screen.bottom, panel.bottom)
 
