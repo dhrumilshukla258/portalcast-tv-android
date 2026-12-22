@@ -51,7 +51,14 @@ gradle.taskGraph.afterTask { task, state ->
     if (state.executed && !state.skipped && !state.upToDate) {
         try { task.outputs.files.files.each { f -> bytes += (Written.under(f, from, { "all" }).values().sum() ?: 0L) as long } } catch (Exception ignored) { }
     }
-    rows.add([path: task.path, ms: ms, bytes: bytes, how: state.skipMessage ?: "done"])
+    def how = state.skipMessage ?: "done"
+    // Kotlin says only with --info why it took everything; what it rewrote shows whether it did.
+    if (bytes > 0 && task.name ==~ /compile.*Kotlin/) {
+        long all = 0
+        try { task.outputs.files.files.each { f -> all += (Written.under(f, 0L, { "all" }).values().sum() ?: 0L) as long } } catch (Exception ignored) { }
+        how = bytes * 2 > all ? "WHOLE, not only what changed" : "incremental, of ${mb(all)}"
+    }
+    rows.add([path: task.path, ms: ms, bytes: bytes, how: how.toString()])
 }
 gradle.buildFinished {
     try {
