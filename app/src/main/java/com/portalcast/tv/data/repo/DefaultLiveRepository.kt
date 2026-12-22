@@ -101,28 +101,34 @@ class DefaultLiveRepository(
     override suspend fun favorites(): Result<List<String>> = users.preferences().map { it.favorites.orEmpty() }
 
     override suspend fun toggleFavorite(channelId: String): Result<List<String>> {
-        val current = favorites().getOrElse { return Result.failure(it) }
-        val next = if (channelId in current) current.filterNot { it == channelId } else current + channelId
-        return users.updatePreferences(Preferences(favorites = next)).map { it.favorites ?: next }
+        var next = emptyList<String>()
+        return users.changePreferences { prefs ->
+            val current = prefs.favorites.orEmpty()
+            next = if (channelId in current) current.filterNot { it == channelId } else current + channelId
+            Preferences(favorites = next)
+        }.map { it.favorites ?: next }
     }
 
     /**
      * Newest-first recents capped at [MAX_RECENT], plus the provider-keyed last
      * channel/group and `lastSelectedCategory.lastPlayedTvChannelId`, in one PUT.
-     * Existing map entries are preserved. Best effort: failures are swallowed.
+     * Existing map entries are preserved. Best effort: failures are swallowed, and when the account's
+     * lists cannot be read nothing is sent (the next channel tries again).
      */
     override suspend fun recordRecent(channelId: String, groupId: String?) {
         if (channelId.isBlank()) return
-        val prefs = users.preferences().getOrNull() ?: Preferences()
-        val providerKey = users.providerKey().getOrNull() ?: DefaultUserRepository.FALLBACK_PROVIDER_KEY
-        val recents = (listOf(channelId) + prefs.recentChannels.orEmpty().filterNot { it == channelId }).take(MAX_RECENT)
-        val patch = Preferences(
-            recentChannels = recents,
-            lastSelectedTvChannel = prefs.lastSelectedTvChannel.orEmpty() + (providerKey to channelId),
-            lastSelectedTvGroup = groupId?.takeIf { it.isNotBlank() }?.let { prefs.lastSelectedTvGroup.orEmpty() + (providerKey to it) },
-            lastSelectedCategory = prefs.lastSelectedCategory.orEmpty() + (LAST_PLAYED_TV_CHANNEL_KEY to channelId),
-        )
-        users.updatePreferences(patch)
+        // Not known: the maps are left alone rather than given another provider's entry.
+        val providerKey = users.providerKey().getOrNull()
+        users.changePreferences { prefs ->
+            Preferences(
+                recentChannels = (listOf(channelId) + prefs.recentChannels.orEmpty().filterNot { it == channelId }).take(MAX_RECENT),
+                lastSelectedTvChannel = providerKey?.let { prefs.lastSelectedTvChannel.orEmpty() + (it to channelId) },
+                lastSelectedTvGroup = providerKey?.let { key ->
+                    groupId?.takeIf { it.isNotBlank() }?.let { prefs.lastSelectedTvGroup.orEmpty() + (key to it) }
+                },
+                lastSelectedCategory = prefs.lastSelectedCategory.orEmpty() + (LAST_PLAYED_TV_CHANNEL_KEY to channelId),
+            )
+        }
     }
 
     companion object {

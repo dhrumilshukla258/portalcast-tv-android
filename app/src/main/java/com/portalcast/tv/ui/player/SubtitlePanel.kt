@@ -76,7 +76,19 @@ data class SubtitlePanelState(
     val failed: Set<String> = emptySet(),
     /** downloadKey of the online subtitle showing now (its row gets the ✓). */
     val activeKey: String? = null,
-)
+    /** Address of the file beside the video showing now (its row gets the ✓). */
+    val activeFile: String? = null,
+) {
+    /** What is on now, also when the panel opens again: [on], else a built-in track. */
+    fun showing(on: DrawnSubtitle?): SubtitlePanelState = copy(
+        activeLabel = on?.label ?: embedded.firstOrNull { it.selected }?.let { "${it.label} (built-in)" } ?: "Off",
+        activeKey = on?.onlineKey,
+        activeFile = on?.fileUrl,
+    )
+}
+
+/** The subtitle the app draws: an online one ([onlineKey], its downloadKey) or a file beside the video ([fileUrl]). */
+data class DrawnSubtitle(val label: String, val onlineKey: String? = null, val fileUrl: String? = null)
 
 /**
  * The ViewModel as a parameter Compose can compare (one per player screen): without it the popup
@@ -202,7 +214,7 @@ fun BoxScope.SubtitlePanel(
                     modifier = Modifier.focusRequester(first))
             }
             items(panel.files, key = { "file:" + it.url }) { f ->
-                PanelRow(label = f.label, detail = "File beside the video", selected = panel.activeLabel == "File · ${f.label}",
+                PanelRow(label = f.label, detail = "File beside the video", selected = panel.activeFile == f.url,
                     onClick = { vm.pickFileSubtitle(f) })
             }
             items(panel.embedded, key = { "emb:" + it.id }) { t ->

@@ -169,7 +169,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // the last results, the ones that did not load marked and the one on ticked.
     private var lastResults: List<com.portalcast.tv.data.model.SubtitleResult>? = null
     private var failedSubs: Set<String> = emptySet()
-    private var activeOnlineKey: String? = null
+    private var drawn: DrawnSubtitle? = null
+    private val activeOnlineKey: String? get() = drawn?.onlineKey
     /** Release name and search language of the online subtitle on, for the "kept" report. */
     private var activeOnlineLabel: String? = null
     private var activeOnlineLang: String? = null
@@ -195,7 +196,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         subtitleKey = key
         lastResults = null
         failedSubs = emptySet()
-        activeOnlineKey = null
+        drawn = null
         keptReported = null
         val delay = key?.let { subtitlePrefs.delayMs(it) } ?: 0L
         _state.update { it.copy(subtitleText = null, subtitleDelayMs = delay, externalSubtitles = false, subtitlePanel = null) }
@@ -213,8 +214,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 overlayVisible = true,
                 subtitlePanel = (it.subtitlePanel ?: SubtitlePanelState(language = subtitlePrefs.language, query = defaultSubtitleQuery(),
                     results = lastResults, failed = failedSubs))
-                    .copy(audioOnly = audioOnly, embedded = embeddedTracks(), audio = audioTracks(), activeLabel = activeLabel(),
-                        activeKey = activeOnlineKey),
+                    .copy(audioOnly = audioOnly, embedded = embeddedTracks(), audio = audioTracks())
+                    .showing(drawn),
             )
         }
         if (!audioOnly) loadFileSubtitles()
@@ -299,11 +300,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         return out
     }
 
-    private fun activeLabel(): String = when {
-        _state.value.externalSubtitles -> "Online subtitles"
-        else -> embeddedTracks().firstOrNull { it.selected }?.let { "${it.label} (built-in)" } ?: "Off"
-    }
-
     fun subtitlesOff() {
         clearOnline()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -325,7 +321,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearOnline() {
         subtitleJob?.cancel()
         cues = emptyList()
-        activeOnlineKey = null
+        drawn = null
         subtitleKey?.let { subtitlePrefs.setSubtitleId(it, null) }
         _state.update { it.copy(subtitleText = null, externalSubtitles = false) }
     }
@@ -371,7 +367,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun pickFileSubtitle(f: com.portalcast.tv.data.model.FileSubtitle) {
         viewModelScope.launch {
             val text = runCatching { container.api.fetchText(f.url.removePrefix("/")).use { it.string() } }.getOrNull()
-            showCues(text, "File · ${f.label}", rememberId = null)
+            showCues(text, DrawnSubtitle("File · ${f.label}", fileUrl = f.url), rememberId = null)
         }
     }
 
@@ -460,7 +456,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { st -> st.subtitlePanel?.let { st.copy(subtitlePanel = it.copy(loadingFile = subId)) } ?: st }
         val osFileId = subId.removePrefix("os:").takeIf { subId.startsWith("os:") }?.toLongOrNull()
         val text = runCatching { container.api.downloadSubtitle(subId, osFileId).use { it.string() } }.getOrNull()
-        if (showCues(text, "Online · ${label ?: "subtitle"}", rememberId = if (remember) subId else null, reportFailure = false, onlineKey = subId)) {
+        if (showCues(text, DrawnSubtitle("Online · ${label ?: "subtitle"}", onlineKey = subId), rememberId = if (remember) subId else null, reportFailure = false)) {
             activeOnlineLabel = label
             activeOnlineLang = lang
             // The timing others settled on, unless this viewer already set one for this title.
@@ -483,7 +479,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Draws a downloaded or file subtitle (app-rendered, so its timing can be shifted); false when [text] has none. */
-    private fun showCues(text: String?, activeLabel: String, rememberId: String?, reportFailure: Boolean = true, onlineKey: String? = null): Boolean {
+    private fun showCues(text: String?, subtitle: DrawnSubtitle, rememberId: String?, reportFailure: Boolean = true): Boolean {
         val parsed = text?.let { SubtitleCues.parse(it) }.orEmpty()
         if (parsed.isEmpty()) {
             _state.update { st -> st.subtitlePanel?.let { st.copy(subtitlePanel = it.copy(loadingFile = null,
@@ -494,12 +490,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         cues = parsed
-        activeOnlineKey = onlineKey
+        drawn = subtitle
         if (rememberId != null) subtitleKey?.let { subtitlePrefs.setSubtitleId(it, rememberId) }
         // Loaded: an earlier failure's message goes.
         _state.update { st ->
             st.copy(externalSubtitles = true,
-                subtitlePanel = st.subtitlePanel?.copy(loadingFile = null, activeLabel = activeLabel, message = null, activeKey = onlineKey))
+                subtitlePanel = st.subtitlePanel?.copy(loadingFile = null, message = null)?.showing(subtitle))
         }
         subtitleJob?.cancel()
         subtitleJob = viewModelScope.launch {

@@ -216,6 +216,37 @@ class LiveRepositoryTest {
     }
 
     @Test
+    fun `lists made from the account's own are not sent when those cannot be read`() = runBlocking {
+        val stack = TestStack(server)
+        stack.routes.get("/api/user/profile") { json("{\"error\":\"boom\"}", 500) }
+        stack.routes.get("/api/v2/provider-key", "provider-key")
+        stack.routes.on("PUT", "/api/user/preferences") { echoPreferences(it) }
+
+        stack.live.recordRecent("1", "7")
+        assertTrue(stack.live.toggleFavorite("1").isFailure)
+        assertTrue(stack.users.changePreferences { it.copy(recentSearches = listOf("dark")) }.isFailure)
+        assertEquals(0, stack.routes.count("PUT", "/api/user/preferences"))
+
+        // Readable again: the next channel is kept with the ones before.
+        stack.routes.get("/api/user/profile", "profile")
+        stack.live.recordRecent("2", "7")
+        val body = stack.routes.requests("PUT", "/api/user/preferences").single().bodyJson()
+        assertEquals(listOf("2", "5", "1"), body["recentChannels"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(setOf("other_pk", "xtream_host"), body["lastSelectedTvGroup"]!!.jsonObject.keys)
+    }
+
+    @Test
+    fun `an unknown provider leaves the last channel and group alone`() = runBlocking {
+        val stack = TestStack(server)
+        stack.routes.get("/api/user/profile", "profile")
+        stack.routes.get("/api/v2/provider-key") { json("{\"error\":\"boom\"}", 500) }
+        stack.routes.on("PUT", "/api/user/preferences") { echoPreferences(it) }
+        stack.live.recordRecent("1", "7")
+        val body = stack.routes.requests("PUT", "/api/user/preferences").single().bodyJson()
+        assertEquals(setOf("recentChannels", "lastSelectedCategory"), body.keys)
+    }
+
+    @Test
     fun `recordRecent swallows failures`() = runBlocking {
         val stack = TestStack(server)
         stack.routes.get("/api/user/profile", "profile")

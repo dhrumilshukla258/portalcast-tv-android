@@ -287,7 +287,11 @@ class SearchViewModel(
         val next = pushRecent(_state.value.recent, query)
         if (next == _state.value.recent) return
         _state.update { it.copy(recent = next) }
-        viewModelScope.launch { users.updatePreferences(Preferences(recentSearches = next)) }
+        viewModelScope.launch {
+            // With the account's own: they may not have been read when this page opened.
+            users.changePreferences { Preferences(recentSearches = cleanRecent(next + it.recentSearches.orEmpty())) }
+                .onSuccess { saved -> saved.recentSearches?.let { r -> _state.update { it.copy(recent = cleanRecent(r)) } } }
+        }
     }
 
     companion object {

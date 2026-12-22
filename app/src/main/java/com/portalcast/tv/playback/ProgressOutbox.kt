@@ -6,6 +6,7 @@ import com.portalcast.tv.data.repo.ShowProgress
 import com.portalcast.tv.data.repo.UserRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -23,7 +24,8 @@ interface KeptProgress {
 /**
  * Progress rows on their way to the server: one at a time, the newest of each id only, so a save
  * never lands after the finish that followed it. They are tried until they are stored, also after a
- * restart; what another device wrote meanwhile wins. The web app's utils/progressWriter.ts does the same.
+ * restart; what another device wrote meanwhile wins. A show the server fails
+ * on waits alone. The web app's utils/progressWriter.ts does the same.
  */
 class ProgressOutbox(
     private val users: UserRepository,
@@ -37,7 +39,13 @@ class ProgressOutbox(
     /** Another device may have written since [rows] were: compared with the server before they go out. */
     private var stale = false
     private var sending = false
-    private val waiting = mutableListOf<CompletableDeferred<Boolean>>()
+    private val waiting = mutableListOf<Pair<String, CompletableDeferred<Boolean>>>()
+    /** Until the next try: the shows the server failed on, and whether it could not be read at all. */
+    private val failed = HashSet<String>()
+    private var offline = false
+    private var failures = 0
+    private var retrying = false
+    private val wake = Channel<Unit>(Channel.CONFLATED)
     /** When each row was last asked for: a lookup that took longer is out of date. */
     private val asked = HashMap<String, Long>()
     private var outdated = 0L
@@ -61,35 +69,70 @@ class ProgressOutbox(
 
     private fun send() {
         synchronized(lock) {
-            if (sending || rows.isEmpty()) return
+            if (rows.isEmpty()) return
+            if (sending) { wake.trySend(Unit); return }
             sending = true
         }
         scope.launch {
-            var failures = 0
-            while (synchronized(lock) { rows.isNotEmpty().also { if (!it) { sending = false; tell(true) } } }) {
-                if (sendOne()) continue
-                synchronized(lock) { tell(false) }
-                delay(RETRY_MS[minOf(failures++, RETRY_MS.lastIndex)])
+            while (true) {
+                val next = synchronized(lock) {
+                    if (rows.isEmpty()) {
+                        sending = false
+                        failures = 0
+                        again()
+                        tell()
+                        return@launch
+                    }
+                    if (offline) null else rows.values.firstOrNull { showOf(it) !in failed }
+                }
+                if (next != null) {
+                    sendOne(next)
+                    synchronized(lock) { tell() }
+                } else {
+                    tryLater()
+                    wake.receive()
+                }
             }
         }
     }
 
-    /** One attempt; false: the server cannot be reached now. */
-    private suspend fun sendOne(): Boolean {
-        if (synchronized(lock) { stale }) {
-            val now = users.progress(forceRefresh = true).getOrNull() ?: return false
+    private fun tryLater() {
+        val wait = synchronized(lock) {
+            if (retrying) return
+            retrying = true
+            RETRY_MS[minOf(failures++, RETRY_MS.lastIndex)]
+        }
+        scope.launch {
+            delay(wait)
             synchronized(lock) {
+                retrying = false
+                again()
+            }
+            wake.trySend(Unit)
+        }
+    }
+
+    private fun again() {
+        failed.clear()
+        offline = false
+    }
+
+    private suspend fun sendOne(next: Unsent) {
+        if (synchronized(lock) { stale }) {
+            val now = users.progress(forceRefresh = true).getOrNull()
+            synchronized(lock) {
+                offline = now == null
+                if (now == null) return
                 stale = false
-                if (rows.isEmpty()) return true
+                if (rows.isEmpty()) return
                 for ((id, x) in rows.toList()) {
                     val row = ShowProgress.keptRow(x.row, x.at, now)
                     if (row == null) rows.remove(id) else rows[id] = Unsent(row, x.at)
                 }
                 keep()
             }
-            return true
+            return
         }
-        val next = synchronized(lock) { rows.values.firstOrNull() } ?: return true
         val error = users.saveProgress(next.row).exceptionOrNull()
         synchronized(lock) {
             if (error == null || (error is ApiError.Http && error.code in REFUSALS)) {
@@ -98,35 +141,53 @@ class ProgressOutbox(
                     rows.remove(next.row.mediaId)
                     keep()
                 }
-                return true
+                return
             }
             stale = true
-            // One the server fails on must not hold up other titles: its show's rows go last, in their order.
-            val show = next.row.parsedMeta?.mediaId
-            for ((id, x) in rows.toList()) if (x.row.parsedMeta?.mediaId == show) { rows.remove(id); rows[id] = x }
+            failed += showOf(next)
         }
-        return false
     }
 
-    private fun tell(stored: Boolean) {
-        waiting.forEach { it.complete(stored) }
-        waiting.clear()
+    /** Rows of one show (a movie is its own) are stored in order. */
+    private fun showOf(x: Unsent): String = x.row.parsedMeta?.mediaId?.takeIf { it.isNotBlank() } ?: x.row.mediaId
+
+    private fun isUnsent(show: String) = rows.values.any { showOf(it) == show }
+
+    /** Those whose show is stored, or cannot be now. */
+    private fun tell() {
+        waiting.removeAll { (show, answer) ->
+            when {
+                !isUnsent(show) -> answer.complete(true)
+                offline || show in failed -> answer.complete(false)
+                else -> return@removeAll false
+            }
+            true
+        }
     }
 
     private fun keep() { kept?.keep(rows.values.toList().takeLast(MAX_KEPT)) }
 
-    /** True once nothing is left to store; false when the server cannot be reached now. */
-    suspend fun stored(): Boolean {
+    /** True once nothing of this show (or of the title with this row) is left to store; false when that fails now. */
+    suspend fun stored(id: String): Boolean {
         val answer = CompletableDeferred<Boolean>()
-        synchronized(lock) { if (rows.isEmpty()) return true else waiting += answer }
+        synchronized(lock) {
+            val show = rows[id]?.let { showOf(it) } ?: id
+            if (!isUnsent(show)) return true
+            waiting += show to answer
+        }
         return answer.await()
     }
 
-    /** Before a card is removed: everything is stored, and no lookup under way brings it back. */
-    suspend fun settle(): Boolean = stored().also { synchronized(lock) { outdated = ++turns } }
+    /** Before the card with this row is removed: its title is stored, and no lookup under way brings it back. */
+    suspend fun settle(cardRowId: String): Boolean = stored(cardRowId).also { synchronized(lock) { outdated = ++turns } }
 
     /** The app starts for a viewer: what the last run could not store. */
     suspend fun resume() {
+        // Another viewer's.
+        synchronized(lock) {
+            rows.clear()
+            again()
+        }
         val mine = kept?.load().orEmpty()
         if (mine.isEmpty()) return
         synchronized(lock) {

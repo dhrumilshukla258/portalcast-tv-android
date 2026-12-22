@@ -48,6 +48,14 @@ interface UserRepository {
     suspend fun preferences(forceRefresh: Boolean = false): Result<Preferences>
     /** Sends only the non-null fields of [patch]; maps must be whole. Returns merged prefs. */
     suspend fun updatePreferences(patch: Preferences): Result<Preferences>
+    /**
+     * Saves a list or map made from the account's own. When those cannot be read nothing is sent: the
+     * server replaces the whole list, so one made from nothing would wipe it.
+     */
+    suspend fun changePreferences(change: (Preferences) -> Preferences): Result<Preferences> {
+        val now = preferences().getOrElse { return Result.failure(it) }
+        return updatePreferences(change(now))
+    }
     /** The viewer's rows, older apps' rows read as today's ([ShowProgress.currentRows]). */
     suspend fun progress(forceRefresh: Boolean = false): Result<List<ProgressRecord>>
     suspend fun saveProgress(record: ProgressRecord): Result<Unit>

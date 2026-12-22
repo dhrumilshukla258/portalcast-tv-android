@@ -130,25 +130,10 @@ fun SeriesDetailScreen(
     val continueRow = state.continueRow
     val resumeMs = continueRow?.let { ProgressRows.resumableMs(it) }
 
-    // One initial focus per showing, on the episode the viewer is at: the episode focus was
-    // on before the player (Back from playback), else the episode the series' progress row
-    // points at (its season is already the selected one), else Resume when that episode is
-    // not in the list, else the first episode. While the progress episode's season is still
-    // loading nothing is focused yet, so focus does not settle on Resume and then stay there.
+    // One initial focus per showing (initialFocusTarget says where).
     val initialFocus = remember { FocusRequester() }
     var focusDone by remember { mutableStateOf(false) }
-    val restoreId = vm.lastFocusedEpisodeId?.takeIf { rid -> state.episodes.items.any { it.id == rid } }
-    val continueId = state.continueEpisode?.id?.takeIf { cid -> state.episodes.items.any { it.id == cid } }
-    val seasonSettled = state.episodes.endReached || state.episodesError != null || (state.episodes.hasLoaded && !state.episodesLoading)
-    val focusTarget: String? = when {
-        restoreId != null -> "ep:$restoreId"
-        continueId != null -> "ep:$continueId"
-        continueRow != null && !seasonSettled && state.seasonsError == null -> null
-        continueRow != null -> "resume"
-        state.episodes.items.isNotEmpty() -> "ep:${state.episodes.items.first().id}"
-        state.seasonsError != null || (state.episodes.hasLoaded && state.episodes.isEmpty) -> "back"
-        else -> null
-    }
+    val focusTarget = initialFocusTarget(state, vm.lastFocusedEpisodeId)
     LaunchedEffect(focusTarget) {
         if (focusTarget == null || focusDone) return@LaunchedEffect
         // The target row may still be scrolling into view (EpisodeList scrolls to it first).

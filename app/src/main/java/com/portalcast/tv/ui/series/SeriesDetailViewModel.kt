@@ -19,6 +19,7 @@ import com.portalcast.tv.ui.components.PagedList
 import com.portalcast.tv.ui.components.ProgressRows
 import com.portalcast.tv.ui.components.panelMessage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -53,6 +54,8 @@ class SeriesDetailViewModel(
         val episodesLoading: Boolean = false,
         val episodesError: Throwable? = null,
         val fractions: Map<String, Float> = emptyMap(),
+        /** Progress was read, or could not be, or takes longer than [PROGRESS_WAIT_MS]: focus need not wait for it. */
+        val progressKnown: Boolean = false,
         val continueRow: ProgressRecord? = null,
         /** The loaded episode [continueRow] points at, when its season is the selected one. */
         val continueEpisode: MediaItem? = null,
@@ -97,6 +100,11 @@ class SeriesDetailViewModel(
             if (!seasonPickedByViewer && wanted != null && wanted != s.selectedSeasonId && s.seasons.any { it.id == wanted }) {
                 selectSeason(wanted, force = true)
             }
+            _state.update { it.copy(progressKnown = true) }
+        }
+        viewModelScope.launch {
+            delay(PROGRESS_WAIT_MS)
+            _state.update { it.copy(progressKnown = true) }
         }
         loadSeasons()
         loadFullCard()
@@ -352,5 +360,28 @@ class SeriesDetailViewModel(
 
     companion object {
         const val MAX_EPISODE_PAGES = 15
+        const val PROGRESS_WAIT_MS = 3_000L
+    }
+}
+
+/**
+ * Where a showing puts the focus: the episode it was on before the player (Back from playback), else
+ * the episode the show's progress row points at (its season is already the selected one), else Resume
+ * when that episode is not in the list, else the first episode. Null while that is not known yet
+ * (progress not read, or its episode's season still loading): focus would settle in the wrong place
+ * and stay there.
+ */
+internal fun initialFocusTarget(state: SeriesDetailViewModel.State, lastFocusedEpisodeId: String?): String? {
+    val episodes = state.episodes.items
+    fun listed(id: String?) = id?.takeIf { wanted -> episodes.any { it.id == wanted } }
+    listed(lastFocusedEpisodeId)?.let { return "ep:$it" }
+    listed(state.continueEpisode?.id)?.let { return "ep:$it" }
+    val settled = state.episodes.endReached || state.episodesError != null || (state.episodes.hasLoaded && !state.episodesLoading)
+    return when {
+        state.seasonsError == null && (!state.progressKnown || (state.continueRow != null && !settled)) -> null
+        state.continueRow != null -> "resume"
+        episodes.isNotEmpty() -> "ep:${episodes.first().id}"
+        state.seasonsError != null || (state.episodes.hasLoaded && state.episodes.isEmpty) -> "back"
+        else -> null
     }
 }

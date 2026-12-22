@@ -158,7 +158,7 @@ class DefaultProgressReporter(
         }
         if (!isSavable(positionMs, durationMs)) return
         save(session, positionMs, durationMs)
-        outbox.stored()
+        outbox.stored(titleId(session))
     }
 
     override suspend fun markCompleted(session: PlaybackSession, durationMs: Long) {
@@ -168,7 +168,7 @@ class DefaultProgressReporter(
         fun row(id: String, completed: Boolean, meta: ProgressMeta) = ProgressRecord(mediaId = id, progress = durationSec, completed = completed, meta = meta.toJson())
         if (session !is PlaybackSession.Episode) {
             outbox.put(rowIds(session).map { row(it, true, meta) })
-            outbox.stored()
+            outbox.stored(titleId(session))
             return
         }
         // The file's row (none when it has the series' id), then the series row, at the finished
@@ -182,7 +182,7 @@ class DefaultProgressReporter(
         // On the reporter's scope: the player may close now. However long storing it takes; the show
         // stays at this episode until then.
         scope.launch {
-            while (!outbox.stored()) Unit
+            while (!outbox.stored(show)) Unit
             if (!outbox.newerThan(since, show)) lookUp(show, session.siblings, session.category ?: session.series.categoryId)
         }.join()
     }
@@ -192,7 +192,7 @@ class DefaultProgressReporter(
 
     private suspend fun lookUp(seriesId: String, loaded: List<MediaItem>, category: String?): NextLookup {
         val since = outbox.turn
-        val rows = (if (outbox.stored()) users.progress().getOrNull() else null) ?: return NextLookup.Unknown
+        val rows = (if (outbox.stored(seriesId)) users.progress().getOrNull() else null) ?: return NextLookup.Unknown
         playback?.rows = rows
         val row = ShowProgress.continueRow(rows, seriesId) ?: return NextLookup.Finished
         val meta = row.parsedMeta
@@ -328,6 +328,13 @@ class DefaultProgressReporter(
                 )
             }
         }
+    }
+
+    /** What its rows are about (`meta.mediaId`). */
+    private fun titleId(session: PlaybackSession): String = when (session) {
+        is PlaybackSession.Live -> session.channel.id
+        is PlaybackSession.Movie -> session.item.id
+        is PlaybackSession.Episode -> session.series.id
     }
 
     /** A movie's rows: its own, and an older one under its file's id. */
