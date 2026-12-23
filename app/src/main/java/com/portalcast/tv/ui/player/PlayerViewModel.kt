@@ -690,15 +690,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (playsOrWill()) pause() else play()
     }
 
-    /** It plays, or will as soon as it can. */
-    fun playsOrWill(): Boolean {
-        val s = _state.value
-        val isWaiting = s.error == null && (s.status == PlayerStatus.Loading || s.status == PlayerStatus.Buffering)
-        return player.isPlaying || (isWaiting && player.playWhenReady)
-    }
+    private val isWaiting get() = _state.value.run { error == null && (status == PlayerStatus.Loading || status == PlayerStatus.Buffering) }
+    private val isTryingAgain get() = isWaiting && _state.value.run { retrying || reopening }
+
+    /**
+     * OK pauses: it plays, or is a title that loads and will. Not Live TV that loads, which nobody means to pause,
+     * nor what is being tried again: OK tries at once then ([play]); the Pause key does pause it.
+     */
+    fun playsOrWill(): Boolean = player.isPlaying || (isWaiting && !isTryingAgain && session?.isLive == false && player.playWhenReady)
 
     fun play() {
-        if (player.playbackState == Player.STATE_IDLE || _state.value.reopening) { retry(); return }
+        if (player.playbackState == Player.STATE_IDLE || isTryingAgain) { retry(); return }
         if (player.playbackState == Player.STATE_ENDED) { player.seekTo(0); startMs = 0L }
         player.play()
         showOverlay()

@@ -308,7 +308,7 @@ class PlayerLinksTest {
         waitFor("at once the first time") { filmOpened == 2 }
         stop()
         assertTrue(vm.state.value.retrying)
-        vm.togglePlayPause()
+        vm.pause()
         vm.player.seekTo(1_400_000)
         waitFor("it is opened again") { filmOpened == 3 }
         assertFalse("paused", vm.player.playWhenReady)
@@ -319,6 +319,40 @@ class PlayerLinksTest {
         assertFalse("still paused", vm.player.playWhenReady)
         vm.togglePlayPause()
         assertTrue(vm.player.playWhenReady)
+    }
+
+    @Test
+    fun `OK does not pause a channel that loads, and tries at once what is tried again`() {
+        vm.start(PlaybackSession.Live(channels[1], channels), null)
+        waitFor("it is opened") { tuned("other2") }
+        vm.togglePlayPause()
+        assertTrue("still to play", vm.player.playWhenReady)
+        val opened = { routes.count("GET", "/live.m3u8") }
+        // Until the pause is a long one.
+        repeat(4) { val n = opened(); stop(); waitFor("opened again") { opened() > n } }
+        val before = opened()
+        stop()
+        assertTrue(vm.state.value.reopening)
+        val pressedAt = android.os.SystemClock.elapsedRealtime()
+        vm.togglePlayPause()
+        waitFor("at once") { opened() > before }
+        assertTrue(vm.player.playWhenReady)
+        assertTrue("not after 10 s", android.os.SystemClock.elapsedRealtime() - pressedAt < 9_000)
+    }
+
+    @Test
+    fun `OK pauses a film that loads, but tries at once one that is tried again`() {
+        startFilm(1_300_000)
+        vm.togglePlayPause()
+        assertFalse(vm.player.playWhenReady)
+        vm.togglePlayPause()
+        stop()
+        waitFor("opened again") { filmOpened == 2 }
+        stop()
+        vm.togglePlayPause()
+        assertTrue(vm.player.playWhenReady)
+        waitFor("tried again") { filmOpened == 3 }
+        assertEquals(1_300_000L, vm.player.currentPosition)
     }
 
     @Test

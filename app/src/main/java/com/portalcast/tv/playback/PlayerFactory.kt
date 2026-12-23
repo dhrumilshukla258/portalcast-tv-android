@@ -100,7 +100,8 @@ data class LoadSituation(
  * - before the first picture: the short row of [StreamTries].
  * - after it: the same pauses, but at most [MAX_PAUSE_MS], so that a part is still there when the network is
  *   back; for about a minute.
- * - Live TV, a part that is gone (404): fatal at once, the channel is opened anew at its live edge.
+ * - Live TV, a part that is not there (404): it may come in a moment, so again after 1 and 2 s while the buffer
+ *   plays; then fatal, and the channel is opened anew at its live edge.
  */
 @OptIn(UnstableApi::class)
 class PortalcastLoadErrorPolicy(
@@ -133,7 +134,11 @@ class PortalcastLoadErrorPolicy(
         lastFailure = at
         val s = situation()
         if (s.isOpenedAgain) return C.TIME_UNSET
-        if (code == 404 && ((s.isLive && s.hasPlayed && isPart) || ++missing > StreamTries.MISSING_TRIES)) return C.TIME_UNSET
+        if (code == 404) {
+            missing++
+            if (s.isLive && s.hasPlayed && isPart) return LIVE_PART_PAUSES_MS.getOrNull(missing - 1) ?: C.TIME_UNSET
+            if (missing > StreamTries.MISSING_TRIES) return C.TIME_UNSET
+        }
         val pause = StreamTries.pauseMs(errorCount - 1, at - failingSince, s.hasPlayed, MAX_PAUSE_MS.takeIf { s.hasPlayed } ?: Long.MAX_VALUE)
             ?: return C.TIME_UNSET
         return if (pause == 0L && !isFirst) 1_000L else pause
@@ -144,5 +149,6 @@ class PortalcastLoadErrorPolicy(
 
     companion object {
         const val MAX_PAUSE_MS = 5_000L
+        private val LIVE_PART_PAUSES_MS = listOf(1_000L, 2_000L)
     }
 }

@@ -84,9 +84,10 @@ class StreamTriesTest {
     }
 
     @Test
-    fun `a live part that is gone is not waited for; a stream being opened again has its tries counted elsewhere`() {
+    fun `a live part that is not there gets two quick tries; a stream being opened again has its tries counted elsewhere`() {
         val live = policy(LoadSituation(isLive = true, hasPlayed = true)) { 0L }
-        assertEquals(C.TIME_UNSET, live.pauseMs(errorCount = 1, code = 404, isPart = true))
+        assertEquals(listOf(1_000L, 2_000L, C.TIME_UNSET), List(3) { live.pauseMs(errorCount = it + 1, code = 404, isPart = true) })
+        assertEquals("the next part has its own", 1_000L, live.pauseMs(errorCount = 1, code = 404, isPart = true))
         assertEquals(0L, policy(LoadSituation(isLive = true, hasPlayed = true)) { 0L }.pauseMs(errorCount = 1, code = 404))
         val again = policy(LoadSituation(isLive = true, hasPlayed = true, isOpenedAgain = true)) { 0L }
         assertEquals(C.TIME_UNSET, again.pauseMs(errorCount = 1, code = 502))
