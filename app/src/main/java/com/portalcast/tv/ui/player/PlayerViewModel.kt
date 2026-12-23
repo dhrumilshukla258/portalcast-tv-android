@@ -19,10 +19,10 @@ import com.portalcast.tv.playback.SubtitlePrefs
 import com.portalcast.tv.data.net.ApiError
 import com.portalcast.tv.data.net.UserAgent
 import com.portalcast.tv.playback.DefaultProgressReporter
+import com.portalcast.tv.playback.LoadSituation
 import com.portalcast.tv.playback.PlaybackHolder
 import com.portalcast.tv.playback.PlaybackSession
 import com.portalcast.tv.playback.PlayerFactory
-import com.portalcast.tv.playback.PortalcastLoadErrorPolicy
 import com.portalcast.tv.playback.StreamTries
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,6 +61,8 @@ data class PlayerUiState(
     val reauthorizing: Boolean = false,
     /** A live stream ended by itself and is opened again in a moment. */
     val reopening: Boolean = false,
+    /** What failed is tried again by itself. */
+    val retrying: Boolean = false,
     /** What the decoder is actually playing, e.g. "1080p · 23.976 fps · H.264"; null until known. */
     val videoStats: String? = null,
     /** Downloaded-subtitle line on screen now (app-rendered); null = none. */
@@ -89,9 +91,10 @@ data class PlayerUiState(
  * [onPlayerError] then re-resolves exactly once — VOD via
  * `StreamResolver.resolve(forceRefresh = true)` and a seek back to the last
  * position, Live via [liveChannelRefresher] (the caller refetches `/api/v2/channels`
- * and hands back the channel with a fresh `cmd`). A second failure shows the error
- * panel. 429/404/502 are retried with back-off inside ExoPlayer; only when the 10
- * attempts are spent does the panel appear.
+ * and hands back the channel with a fresh `cmd`). A second refusal shows the error
+ * panel. Everything else that may pass is tried again: loads quietly inside ExoPlayer
+ * (PortalcastLoadErrorPolicy); a stream that ends or gets stuck, and Live TV whose loads are
+ * used up, in [openAgain] by the rule of [StreamTries].
  */
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -101,8 +104,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val seriesRepository = container.seriesRepository
     private val factory = PlayerFactory(app, container.mediaClient, UserAgent.value)
 
-    val player: ExoPlayer = factory.create { code, _, delayMs ->
-        if (code == 429) _state.update { it.copy(rateLimited = delayMs != C.TIME_UNSET) }
+    /** Read on the player's own thread. */
+    @Volatile private var situation = LoadSituation()
+
+    val player: ExoPlayer = factory.create({ situation }) { code, delayMs ->
+        val isTriedAgain = delayMs != C.TIME_UNSET
+        _state.update { it.copy(retrying = isTriedAgain, rateLimited = if (code == 429) isTriedAgain else it.rateLimited) }
     }
 
     /**
@@ -125,7 +132,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingIndex = -1
     /** Where [session] was asked to start, or the viewer went since; null: where the account left it. */
     private var startMs: Long? = null
-    private val tries = StreamTries()
+    private var tries = StreamTries()
+    /** Since when the picture stands still; null: it does not. */
+    private var stillSince: Long? = null
+    /** When Live TV fell behind lately. */
+    private val behindAt = ArrayDeque<Long>()
     private var completed = false
     private var exitFlushed = false
     /** The app is off screen (onAppHidden / onAppShown), since [hiddenAt] (elapsed ms). */
@@ -138,12 +149,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
-                Player.STATE_BUFFERING -> _state.update { if (it.status == PlayerStatus.Loading) it else it.copy(status = PlayerStatus.Buffering) }
+                Player.STATE_BUFFERING -> {
+                    if (stillSince == null) stillSince = now()
+                    _state.update { if (it.status == PlayerStatus.Loading) it else it.copy(status = PlayerStatus.Buffering) }
+                }
                 Player.STATE_READY -> {
+                    tries.plays(now())
+                    stillSince = null
+                    situation = situation.copy(hasPlayed = true, isOpenedAgain = false)
                     _state.update {
                         it.copy(
                             status = if (player.playWhenReady) PlayerStatus.Playing else PlayerStatus.Paused,
-                            error = null, rateLimited = false, reauthorizing = false, reopening = false,
+                            error = null, rateLimited = false, reauthorizing = false, reopening = false, retrying = false,
                         )
                     }
                     scheduleOverlayHide()
@@ -601,7 +618,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         session = newSession
         startMs = resumeFromMs
         completed = false
-        tries.reset()
+        tries = StreamTries()
+        behindAt.clear()
+        situation = LoadSituation(isLive = newSession.isLive)
         exitFlushed = false
         pendingIndex = -1
         channelSwitchJob?.cancel()
@@ -618,6 +637,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         letGoJob?.cancel()
         _state.update { it.copy(videoStats = null) }
         resetSubtitlesFor(target)
+        stillSince = null
+        // Now, so that Pause pressed while it opens counts. Not while the app is off screen.
+        player.playWhenReady = plays && !hidden
+        val askedMs = startMs
         loadJob = viewModelScope.launch {
             val resume = resumeFromMs ?: if (target.isLive) null else reporter.resumePositionMs(target)
             val resolved = resolver.resolve(target, forceRefresh)
@@ -625,25 +648,53 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             resolved.fold(
                 onSuccess = { stream ->
                     streamUrl = stream.url
-                    tries.opened()
                     player.setMediaItem(factory.mediaItem(stream))
-                    if (resume != null && resume > 0) player.seekTo(resume)
+                    // Moved by the viewer meanwhile: there.
+                    val from = if (startMs != askedMs) startMs else resume
+                    if (from != null && from > 0) player.seekTo(from)
                     // Live TV off screen waits for onAppShown to start downloading.
                     if (!(hidden && target.isLive)) player.prepare()
-                    // Not while the app is off screen (the stream resolved after Home was pressed).
-                    player.playWhenReady = plays && !hidden
                     if (hidden && !target.isLive) letGoLater()
                     _state.update { it.copy(status = PlayerStatus.Loading, error = null) }
                 },
-                onFailure = { t -> fail(messageFor(t)) },
+                onFailure = { t ->
+                    // The server is not there (a restart, the network): it may be in a moment.
+                    val isAway = t is ApiError.Network || (t is ApiError.Http && t.code in 502..504)
+                    if (isAway) openAgain(target, messageFor(t), resume) else fail(messageFor(t))
+                },
             )
         }
     }
 
+    /** [target] stopped or did not open: once more after a pause ([StreamTries]), or [message] when that was enough. */
+    private fun openAgain(target: PlaybackSession, message: String, resumeFromMs: Long? = null, status: Int? = null) {
+        val pause = tries.failed(now(), status, waitedMs = stillSince?.let { now() - it } ?: 0L) ?: return fail(message)
+        situation = situation.copy(isOpenedAgain = true)
+        _state.update { it.copy(status = PlayerStatus.Loading, reauthorizing = false, reopening = target.isLive, retrying = true) }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            delay(pause)
+            // Asked now: the viewer may have paused it or moved on the bar meanwhile.
+            load(target, placeOf(target) ?: resumeFromMs, forceRefresh = false, plays = player.playWhenReady || hidden)
+        }
+    }
+
+    /** Where a title is; null for Live TV, and when it never opened. */
+    private fun placeOf(s: PlaybackSession): Long? = if (s.isLive) null else player.currentPosition.takeIf { it > 0 } ?: startMs
+
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
     // ---- key actions ---------------------------------------------------------------
 
     fun togglePlayPause() {
-        if (player.isPlaying) pause() else play()
+        if (playsOrWill()) pause() else play()
+    }
+
+    /** It plays, or will as soon as it can. */
+    fun playsOrWill(): Boolean {
+        val s = _state.value
+        val isWaiting = s.error == null && (s.status == PlayerStatus.Loading || s.status == PlayerStatus.Buffering)
+        return player.isPlaying || (isWaiting && player.playWhenReady)
     }
 
     fun play() {
@@ -670,7 +721,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppHidden() {
         if (hidden) return
         hidden = true
-        hiddenAt = android.os.SystemClock.elapsedRealtime()
+        hiddenAt = now()
         tickJob?.cancel()
         val s = session ?: return
         if (s.isLive) { player.stop(); return }
@@ -700,7 +751,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         letGoJob?.cancel()
         startTicking()
         val s = session ?: return
-        val away = android.os.SystemClock.elapsedRealtime() - hiddenAt
+        // Tries made before that say nothing about now.
+        tries.reset()
+        stillSince = null
+        val away = now() - hiddenAt
         if (s.isLive) {
             if (_state.value.error != null || _state.value.reopening) { retry(); return }
             player.seekToDefaultPosition()
@@ -833,12 +887,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Error panel "Retry": re-resolve with a fresh token and continue from the last position. */
+    /** Error panel "Try again": re-resolve with a fresh token and continue from the last position. */
     fun retry() {
         val s = session ?: return
-        val pos = if (s.isLive) null else player.currentPosition.takeIf { it > 0 } ?: startMs
+        val pos = placeOf(s)
         tries.reset()
-        _state.update { it.copy(error = null, status = PlayerStatus.Loading, rateLimited = false, reopening = false) }
+        situation = situation.copy(isOpenedAgain = false)
+        _state.update { it.copy(error = null, status = PlayerStatus.Loading, rateLimited = false, reopening = false, retrying = false) }
         load(s, pos, forceRefresh = true)
     }
 
@@ -884,8 +939,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val buffered = player.bufferedPosition.coerceAtLeast(0L)
         val nearEnd = s is PlaybackSession.Episode && s.nextEpisode != null && dur > 0 && dur - pos <= nextEpisodeWindowMs(dur)
-        _state.update { it.copy(positionMs = pos, durationMs = dur, bufferedMs = buffered, showNextEpisode = nearEnd) }
-        if (player.isPlaying) tries.played(TICK_MS)
+        _state.update {
+            it.copy(positionMs = pos, durationMs = dur, bufferedMs = buffered, showNextEpisode = nearEnd, retrying = it.retrying && !player.isPlaying)
+        }
+        if (player.isPlaying) tries.plays(now())
         if (s.isLive) return
         trackKeptSubtitle(dur)
         if (player.isPlaying) reporter.onProgress(s, pos, dur)
@@ -901,14 +958,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val s = session ?: return
         _state.update { it.copy(status = PlayerStatus.Ended, overlayVisible = true) }
         when (s) {
-            is PlaybackSession.Live -> {
-                _state.update { it.copy(status = PlayerStatus.Loading, reopening = true) }
-                loadJob?.cancel()
-                loadJob = viewModelScope.launch {
-                    delay(tries.reopenPauseMs())
-                    load(s, null, forceRefresh = false)
-                }
-            }
+            is PlaybackSession.Live -> openAgain(s, Copy.Player.KEEPS_STOPPING)
             is PlaybackSession.Movie -> viewModelScope.launch { completeThen { _navigateBack.tryEmit(Unit) } }
             is PlaybackSession.Episode -> viewModelScope.launch {
                 completeThen { if (s.nextEpisode != null) playNextEpisode() else _navigateBack.tryEmit(Unit) }
@@ -927,19 +977,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         block()
     }
 
-    private fun handleError(error: PlaybackException) {
+    internal fun handleError(error: PlaybackException) {
         val s = session ?: return
-        // Live HLS fell behind the server's playlist window (slow device, long pause/buffering):
-        // the documented recovery is to jump back to the live edge and carry on, not an error.
-        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-            player.seekToDefaultPosition()
-            player.prepare()
-            return
-        }
         val code = PlayerFactory.httpStatusOf(error)
-        if ((code == 401 || code == 403) && tries.mayAskAnew()) {
-            val pos = player.currentPosition.takeIf { it > 0 } ?: startMs
-            val plays = player.playWhenReady || hidden
+        // Live TV fell behind the server's playlist (slow device, long buffering): back to the live edge, nothing
+        // to say. Only when that does not help is it a stream that stops.
+        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            while (behindAt.isNotEmpty() && now() - behindAt.first() >= StreamTries.STEADY_MS) behindAt.removeFirst()
+            if (behindAt.size < BEHIND_TRIES) {
+                behindAt.addLast(now())
+                player.seekToDefaultPosition()
+                player.prepare()
+                return
+            }
+        }
+        val isLoad = code != null || error.errorCode in LOADS_USED_UP
+        if (code != 401 && code != 403 && isLoad && (situation.isOpenedAgain || (s.isLive && tries.hasPlayed))) {
+            return openAgain(s, messageFor(error, code), status = code)
+        }
+        if (!isLoad && error.errorCode in OPENED_AGAIN) {
+            return openAgain(s, if (s.isLive) Copy.Player.KEEPS_STOPPING else Copy.Player.NETWORK)
+        }
+        val pos = placeOf(s)
+        val plays = player.playWhenReady || hidden
+        if ((code == 401 || code == 403) && tries.mayAskAnew(now())) {
             _state.update { it.copy(reauthorizing = true, status = PlayerStatus.Loading) }
             when (s) {
                 is PlaybackSession.Live -> {
@@ -967,11 +1028,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fail(message: String) {
         channelSwitchJob?.cancel()
-        _state.update { it.copy(error = message, status = PlayerStatus.Paused, overlayVisible = true, reauthorizing = false, reopening = false, pendingChannel = null, nextEpisodeLoading = false) }
+        _state.update { it.copy(error = message, status = PlayerStatus.Paused, overlayVisible = true, reauthorizing = false, reopening = false, retrying = false, rateLimited = false, pendingChannel = null, nextEpisodeLoading = false) }
     }
 
     private fun messageFor(t: Throwable, httpCode: Int? = null): String = when {
-        t is ApiError.RateLimited || httpCode == 429 -> Copy.Player.RATE_LIMITED
+        t is ApiError.RateLimited || httpCode == 429 -> Copy.Player.TOO_MANY_REQUESTS
+        t is ApiError.Network -> Copy.Player.NETWORK
         httpCode == 401 || httpCode == 403 -> Copy.Player.authExpired(httpCode)
         // The server answers 404 "Failed to fetch stream" / 500 "Failed to generate URL" when the
         // provider no longer serves this title or channel: say so in plain words.
@@ -1071,6 +1133,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
          * a quarter of a sitcom. Playback still moves on by itself only when the episode ends.
          */
         fun nextEpisodeWindowMs(durationMs: Long): Long = (durationMs / 20).coerceIn(30_000L, 90_000L)
-        @Suppress("unused") const val MAX_LOAD_RETRIES = PortalcastLoadErrorPolicy.MAX_RETRIES
+        /** Live TV goes back to the live edge without a word this often in a minute. */
+        private const val BEHIND_TRIES = 3
+        /** The server was not reached, and the load policy has tried for long enough. */
+        private val LOADS_USED_UP = setOf(
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        )
+        /**
+         * Errors a stream can have and still play when it is opened again: a playlist that stands still, Live TV
+         * that fell behind, a player that got stuck. What cannot be decoded stays so.
+         */
+        private val OPENED_AGAIN = setOf(
+            PlaybackException.ERROR_CODE_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
+            PlaybackException.ERROR_CODE_TIMEOUT,
+            PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        )
     }
 }

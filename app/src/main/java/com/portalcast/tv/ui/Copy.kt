@@ -22,7 +22,12 @@ object Copy {
         const val TITLE_UNAVAILABLE = "This title isn't available from your provider right now."
         const val NETWORK = "Network error while streaming"
         const val RATE_LIMITED = "Server is rate limiting, retrying…"
+        /** The same once it gave up. */
+        const val TOO_MANY_REQUESTS = "The server is getting too many requests. Try again in a minute."
         const val REOPENING = "The channel stopped. Trying again…"
+        const val KEEPS_STOPPING = "This channel keeps stopping. Try again later."
+        const val TRYING_AGAIN = "Trying again…"
+        const val TRY_AGAIN = "Try again"
         const val NEXT_EPISODE = "Next episode"
         fun authExpired(code: Int?) = "Stream authorization expired (HTTP $code)"
         fun providerFailed(code: Int) = "Your provider couldn't start this stream (error $code). Try again later."

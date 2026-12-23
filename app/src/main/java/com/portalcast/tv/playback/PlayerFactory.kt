@@ -16,12 +16,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import okhttp3.OkHttpClient
-import kotlin.math.min
 
-/** Told about every HTTP load error the policy handles; may be called on a loader thread. */
+/** Told about every load error; called on the player's own thread. */
 fun interface LoadErrorListener {
-    /** [retryDelayMs] is `C.TIME_UNSET` when the error is about to surface as fatal. */
-    fun onHttpError(code: Int, errorCount: Int, retryDelayMs: Long)
+    /** [code]: the HTTP status, if there was one. [retryDelayMs] is `C.TIME_UNSET` when the error is about to surface as fatal. */
+    fun onLoadError(code: Int?, retryDelayMs: Long)
 }
 
 /**
@@ -38,11 +37,11 @@ class PlayerFactory(
     private val mediaClient: OkHttpClient,
     private val userAgent: String,
 ) {
-    fun create(listener: LoadErrorListener): ExoPlayer {
+    fun create(situation: () -> LoadSituation, listener: LoadErrorListener): ExoPlayer {
         val http = OkHttpDataSource.Factory(mediaClient).setUserAgent(userAgent)
         val dataSource = DefaultDataSource.Factory(context, http)
         val mediaSources = DefaultMediaSourceFactory(dataSource)
-            .setLoadErrorHandlingPolicy(PortalcastLoadErrorPolicy(listener))
+            .setLoadErrorHandlingPolicy(PortalcastLoadErrorPolicy(listener, situation = situation))
         // The TV's own decoders first (passthrough to a soundbar keeps working); FFmpeg only for
         // audio the TV cannot decode, such as DTS or TrueHD in local library files.
         val renderers = DefaultRenderersFactory(context)
@@ -82,52 +81,68 @@ class PlayerFactory(
     }
 }
 
+/** What the load policy has to know of the stream being played. */
+data class LoadSituation(
+    val isLive: Boolean = false,
+    /** A picture came. */
+    val hasPlayed: Boolean = false,
+    /** It stopped and is being opened again: whoever opens it counts the tries ([StreamTries]). */
+    val isOpenedAgain: Boolean = false,
+)
+
 /**
- * Contract §5 retry rules on top of ExoPlayer's defaults:
+ * A load that fails is tried again quietly while what is buffered plays on. When it gives up, the error becomes
+ * fatal and reaches `Player.Listener.onPlayerError` once the buffer is used up.
  *
- * - 401/403: no retry at the data-source level. The error becomes fatal immediately
- *   and reaches `Player.Listener.onPlayerError`; the screen re-resolves the stream
- *   once (new token) and re-prepares. Retrying blindly would hammer `/player/` with
- *   a dead token.
- * - 500: same back-off but only [SERVER_ERROR_RETRIES] attempts (portal link failure).
- * - 429 and 404/502/503: exponential back-off 1 s, 2 s, 4 s, capped at 5 s, at
- *   most [MAX_RETRIES] attempts, so a shared rate-limit bucket or a player that fell
- *   behind the live edge recovers without a tight loop.
- * - anything else: ExoPlayer's default behaviour.
+ * - 401/403: fatal at once; the screen asks for a new link (contract §5). Trying again would hammer the server
+ *   with a dead token.
+ * - what ExoPlayer itself never tries again (a file that cannot be read): fatal at once.
+ * - before the first picture: the short row of [StreamTries].
+ * - after it: the same pauses, but at most [MAX_PAUSE_MS], so that a part is still there when the network is
+ *   back; for about a minute.
+ * - Live TV, a part that is gone (404): fatal at once, the channel is opened anew at its live edge.
  */
 @OptIn(UnstableApi::class)
-class PortalcastLoadErrorPolicy(private val listener: LoadErrorListener) : DefaultLoadErrorHandlingPolicy() {
+class PortalcastLoadErrorPolicy(
+    private val listener: LoadErrorListener,
+    private val now: () -> Long = android.os.SystemClock::elapsedRealtime,
+    private val situation: () -> LoadSituation,
+) : DefaultLoadErrorHandlingPolicy() {
+    private var failingSince = 0L
+    private var lastFailure: Long? = null
+    private var missing = 0
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val code = PlayerFactory.httpStatusOf(loadErrorInfo.exception)
-            ?: return super.getRetryDelayMsFor(loadErrorInfo)
-        val delay = when (code) {
-            401, 403 -> C.TIME_UNSET
-            // 500 is the server saying it could not get a link from the portal ("Failed to
-            // generate URL"); retrying 10 times meant ~45 s of "Loading…" before any message.
-            // 500/404 from the server mean the provider can't serve it (dead title, link failure):
-            // a few retries, then the error panel, instead of ~45 s of "Loading…".
-            500, 404 -> if (loadErrorInfo.errorCount > SERVER_ERROR_RETRIES) C.TIME_UNSET else backoffMs(loadErrorInfo.errorCount)
-            429, 502, 503 -> backoffMs(loadErrorInfo.errorCount)
-            else -> super.getRetryDelayMsFor(loadErrorInfo)
-        }
-        listener.onHttpError(code, loadErrorInfo.errorCount, delay)
+        val isFinal = code == 401 || code == 403 || super.getRetryDelayMsFor(loadErrorInfo) == C.TIME_UNSET
+        val isPart = loadErrorInfo.mediaLoadData.dataType == C.DATA_TYPE_MEDIA
+        val delay = if (isFinal) C.TIME_UNSET else pauseMs(loadErrorInfo.errorCount, code, isPart)
+        listener.onLoadError(code, delay)
         return delay
     }
 
-    /** Raised so the loader does not surface a non-fatal error to the renderers before our retries are spent. */
-    override fun getMinimumLoadableRetryCount(dataType: Int): Int = MAX_RETRIES
+    /** [errorCount] starts at 1 for each playlist and part, and again whenever some of a file came. */
+    fun pauseMs(errorCount: Int, code: Int?, isPart: Boolean = false): Long {
+        val at = now()
+        if (errorCount <= 1) {
+            failingSince = at
+            missing = 0
+        }
+        // At once only the first time in a minute: parts that each fail once would be asked for twice without a pause.
+        val isFirst = lastFailure?.let { at - it >= StreamTries.STEADY_MS } ?: true
+        lastFailure = at
+        val s = situation()
+        if (s.isOpenedAgain) return C.TIME_UNSET
+        if (code == 404 && ((s.isLive && s.hasPlayed && isPart) || ++missing > StreamTries.MISSING_TRIES)) return C.TIME_UNSET
+        val pause = StreamTries.pauseMs(errorCount - 1, at - failingSince, s.hasPlayed, MAX_PAUSE_MS.takeIf { s.hasPlayed } ?: Long.MAX_VALUE)
+            ?: return C.TIME_UNSET
+        return if (pause == 0L && !isFirst) 1_000L else pause
+    }
+
+    /** More than there ever are in a minute, so that the player does not see an error while there are tries left. */
+    override fun getMinimumLoadableRetryCount(dataType: Int): Int = 20
 
     companion object {
-        const val MAX_RETRIES = 10
-        const val SERVER_ERROR_RETRIES = 3
-        const val MAX_DELAY_MS = 5_000L
-
-        /** 1 s, 2 s, 4 s, then 5 s; `C.TIME_UNSET` once [MAX_RETRIES] attempts have failed. */
-        fun backoffMs(errorCount: Int): Long {
-            if (errorCount > MAX_RETRIES) return C.TIME_UNSET
-            val exp = (errorCount - 1).coerceIn(0, 12)
-            return min(1_000L shl exp, MAX_DELAY_MS)
-        }
+        const val MAX_PAUSE_MS = 5_000L
     }
 }

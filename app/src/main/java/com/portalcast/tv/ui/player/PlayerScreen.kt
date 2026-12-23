@@ -241,7 +241,7 @@ fun PlayerScreen(
                 val step = PlayerViewModel.SEEK_STEP_MS
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause -> {
-                        if (!live) flash = Flash(playing = !(state.status == PlayerStatus.Playing || state.status == PlayerStatus.Buffering), nonce = flash.nonce + 1)
+                        if (!live) flash = Flash(playing = !vm.playsOrWill(), nonce = flash.nonce + 1)
                         vm.togglePlayPause(); true
                     }
                     Key.MediaPlay -> { if (!live) flash = Flash(playing = true, nonce = flash.nonce + 1); vm.play(); true }
@@ -398,6 +398,7 @@ private fun BoxScope.StatusPills(state: PlayerUiState) {
             text = when {
                 state.reauthorizing -> "Re-authorizing stream…"
                 state.reopening -> Copy.Player.REOPENING
+                state.retrying -> Copy.Player.TRYING_AGAIN
                 state.status == PlayerStatus.Loading -> "Loading…"
                 else -> "Buffering…"
             },
@@ -613,7 +614,7 @@ private fun BoxScope.ErrorPanel(message: String, retryFocus: FocusRequester, onR
         Text(message, style = MaterialTheme.typography.bodyLarge, color = AppColors.Text)
         Spacer(Modifier.height(24.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = onRetry, modifier = Modifier.focusRequester(retryFocus)) { Text("Retry") }
+            Button(onClick = onRetry, modifier = Modifier.focusRequester(retryFocus)) { Text(Copy.Player.TRY_AGAIN) }
             Button(onClick = onBack) { Text("Back") }
         }
     }

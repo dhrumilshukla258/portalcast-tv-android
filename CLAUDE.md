@@ -35,7 +35,7 @@ Read before changing anything:
   `DiskCache` (answers kept across restarts), `RepoSupport` (category `*` fallbacks, synthetic All
   group), `ApiPaths` (route constants for cold-cache mapping).
 - `playback/`: `PlaybackSession` (+ `PlaybackHolder`), `DefaultStreamResolver`,
-  `DefaultProgressReporter`, `PlayerFactory`, `ExternalPlayer`, `SubtitleCues`, `SubtitlePrefs`.
+  `DefaultProgressReporter`, `PlayerFactory`, `StreamTries`, `ExternalPlayer`, `SubtitleCues`, `SubtitlePrefs`.
 - `ui/nav/`: `Routes` (and `HomeTab`), `AppNavHost` (session-gated), `TitleTransitions`.
 - `ui/<feature>/`: auth, home (top tabs), discover, live, movies, series, search, sports, people,
   person, mylist, player, settings; `ui/components/` shared pieces; `ui/theme/`; `ui/Copy.kt`
@@ -77,7 +77,7 @@ Read before changing anything:
   app's `utils/episodeInfo.ts`); Search groups by the server's `title_key` (fallback `util/TitleKey`).
 - Words shown on several screens live in `ui/Copy.kt`; the web app keeps its own copy in `src/copy.ts`.
   Change both together.
-- Rules the web app shares (variant labels, episode order, seek ramp) have one JSON file of cases,
+- Rules the web app shares (variant labels, episode order, seek ramp, trying a stream again) have one JSON file of cases,
   `app/src/test/resources/shared-cases/`, the same file as the web repo's `tests/shared-cases/`;
   `SharedCasesTest` runs it. Change a case in both repos.
 

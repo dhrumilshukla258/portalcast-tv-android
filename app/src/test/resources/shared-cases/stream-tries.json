@@ -1,0 +1,102 @@
+{
+  "about": "What a player does by itself when a stream fails, ends (Live TV) or stalls and its own quiet retries are used up. It is opened again after 0, 1, 2, 5, 10, 20, 20 ... s, until the next try would come more than 60 s after the first failure; time that it played in between does not count. Before the first picture ever came: 0, 1, 2, 5, 10 s, then no more. 404: 4 tries, counted on their own. A link refused with 401 or 403 is asked for anew once. All of it starts anew after 60 s of playing, or when the viewer presses Try again. do: fails (pauseMs: until the next try, null: give up), plays (it is open or playing at that moment), refused (asksAnew), again (Try again).",
+  "cases": [
+    {"name": "it had played and ends at once each time", "steps": [
+      {"atMs": 0, "do": "plays"},
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 0, "do": "fails", "pauseMs": 1000},
+      {"atMs": 1000, "do": "fails", "pauseMs": 2000},
+      {"atMs": 3000, "do": "fails", "pauseMs": 5000},
+      {"atMs": 8000, "do": "fails", "pauseMs": 10000},
+      {"atMs": 18000, "do": "fails", "pauseMs": 20000},
+      {"atMs": 38000, "do": "fails", "pauseMs": 20000},
+      {"atMs": 58000, "do": "fails", "pauseMs": null}]},
+    {"name": "no picture ever came: given up sooner", "steps": [
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 0, "do": "fails", "pauseMs": 1000},
+      {"atMs": 1000, "do": "fails", "pauseMs": 2000},
+      {"atMs": 3000, "do": "fails", "pauseMs": 5000},
+      {"atMs": 8000, "do": "fails", "pauseMs": 10000},
+      {"atMs": 18000, "do": "fails", "pauseMs": null}]},
+    {"name": "the time each try takes counts too", "steps": [
+      {"atMs": 0, "do": "plays"},
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 1000, "do": "fails", "pauseMs": 1000},
+      {"atMs": 3000, "do": "fails", "pauseMs": 2000},
+      {"atMs": 6000, "do": "fails", "pauseMs": 5000},
+      {"atMs": 12000, "do": "fails", "pauseMs": 10000},
+      {"atMs": 23000, "do": "fails", "pauseMs": 20000},
+      {"atMs": 44000, "do": "fails", "pauseMs": null}]},
+    {"name": "tries that hang for 30 s are few", "steps": [
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 30000, "do": "fails", "pauseMs": 1000},
+      {"atMs": 61000, "do": "fails", "pauseMs": null}]},
+    {"name": "the time it played does not count, the tries do", "steps": [
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 500, "do": "plays"},
+      {"atMs": 30500, "do": "fails", "pauseMs": 1000},
+      {"atMs": 32000, "do": "plays"},
+      {"atMs": 82000, "do": "fails", "pauseMs": 2000}]},
+    {"name": "just under a minute of playing", "steps": [
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 1000, "do": "plays"},
+      {"atMs": 60999, "do": "fails", "pauseMs": 1000}]},
+    {"name": "a minute of playing starts it anew", "steps": [
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 1000, "do": "plays"},
+      {"atMs": 61000, "do": "fails", "pauseMs": 0}]},
+    {"name": "paused for an hour after a try", "steps": [
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 1000, "do": "plays"},
+      {"atMs": 3600000, "do": "fails", "pauseMs": 0}]},
+    {"name": "404: not there, 4 tries", "steps": [
+      {"atMs": 0, "do": "fails", "status": 404, "pauseMs": 0},
+      {"atMs": 0, "do": "fails", "status": 404, "pauseMs": 1000},
+      {"atMs": 1000, "do": "fails", "status": 404, "pauseMs": 2000},
+      {"atMs": 3000, "do": "fails", "status": 404, "pauseMs": 5000},
+      {"atMs": 8000, "do": "fails", "status": 404, "pauseMs": null}]},
+    {"name": "404 counts on its own", "steps": [
+      {"atMs": 0, "do": "plays"},
+      {"atMs": 0, "do": "fails", "status": 500, "pauseMs": 0},
+      {"atMs": 0, "do": "fails", "status": 404, "pauseMs": 1000},
+      {"atMs": 1000, "do": "fails", "status": 404, "pauseMs": 2000},
+      {"atMs": 3000, "do": "fails", "status": 404, "pauseMs": 5000},
+      {"atMs": 8000, "do": "fails", "status": 404, "pauseMs": 10000},
+      {"atMs": 18000, "do": "fails", "status": 404, "pauseMs": null}]},
+    {"name": "500 (also said while the provider's one connection is taken) is as any other", "steps": [
+      {"atMs": 0, "do": "fails", "status": 500, "pauseMs": 0},
+      {"atMs": 0, "do": "fails", "status": 500, "pauseMs": 1000},
+      {"atMs": 1000, "do": "fails", "status": 500, "pauseMs": 2000},
+      {"atMs": 3000, "do": "fails", "status": 500, "pauseMs": 5000},
+      {"atMs": 8000, "do": "fails", "status": 500, "pauseMs": 10000},
+      {"atMs": 18000, "do": "fails", "status": 500, "pauseMs": null}]},
+    {"name": "Try again starts it anew", "steps": [
+      {"atMs": 0, "do": "refused", "asksAnew": true},
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 0, "do": "fails", "pauseMs": 1000},
+      {"atMs": 500, "do": "again"},
+      {"atMs": 90000, "do": "fails", "pauseMs": 0},
+      {"atMs": 90000, "do": "refused", "asksAnew": true}]},
+    {"name": "Try again of what had played has the longer row", "steps": [
+      {"atMs": 0, "do": "plays"},
+      {"atMs": 0, "do": "fails", "pauseMs": 0},
+      {"atMs": 500, "do": "again"},
+      {"atMs": 1000, "do": "fails", "pauseMs": 0},
+      {"atMs": 1000, "do": "fails", "pauseMs": 1000},
+      {"atMs": 2000, "do": "fails", "pauseMs": 2000},
+      {"atMs": 4000, "do": "fails", "pauseMs": 5000},
+      {"atMs": 9000, "do": "fails", "pauseMs": 10000},
+      {"atMs": 19000, "do": "fails", "pauseMs": 20000}]},
+    {"name": "a refused link is asked for anew once, and again after a minute of playing the new one", "steps": [
+      {"atMs": 0, "do": "refused", "asksAnew": true},
+      {"atMs": 1000, "do": "plays"},
+      {"atMs": 60000, "do": "refused", "asksAnew": false},
+      {"atMs": 61000, "do": "plays"},
+      {"atMs": 121000, "do": "refused", "asksAnew": true}]},
+    {"name": "it opens and is refused each time", "steps": [
+      {"atMs": 0, "do": "plays"},
+      {"atMs": 1000, "do": "refused", "asksAnew": true},
+      {"atMs": 2000, "do": "plays"},
+      {"atMs": 3000, "do": "refused", "asksAnew": false}]}
+  ]
+}

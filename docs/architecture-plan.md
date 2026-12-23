@@ -13,7 +13,7 @@ Not in the app: admin dashboard, content manager, casting, Google sign-in, downl
 | One Gradle module, package per layer, manual DI in `AppContainer`. No Hilt. | Small enough that Hilt adds build time for no gain. |
 | Compose for TV (`androidx.tv:tv-material`) with `navigation-compose`. | A real back stack: pairing, home, detail, player. |
 | kotlinx.serialization with lenient settings and `LenientStr`/`LenientInt`. | Server answers drift and mix string and number ids. |
-| Media3 ExoPlayer (HLS, OkHttp data source, FFmpeg audio decoder), our User-Agent, a load-error policy that backs off on 429 and re-resolves on 401/403. | The contract's rate-limit and token rules live in one place. |
+| Media3 ExoPlayer (HLS, OkHttp data source, FFmpeg audio decoder), our User-Agent, one rule for trying again (`StreamTries`), re-resolving on 401/403. | The contract's rate-limit and token rules live in one place. |
 | Coil for images; the `/api/images` prefix rule lives in `util/ImageUrl`. | One rule, one place. |
 | DataStore for the session and device prefs; no encryption layer. | A TV is a single-user device; an encryption layer risks lockouts. |
 | Progress and preferences mirror the web app's shapes exactly. | Continue Watching and recommendations are shared across devices. |

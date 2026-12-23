@@ -3,6 +3,7 @@ package com.portalcast.tv.ui.player
 import android.os.Looper
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.portalcast.tv.PortalcastApp
 import com.portalcast.tv.data.Routes
@@ -14,6 +15,7 @@ import com.portalcast.tv.data.model.UserDto
 import com.portalcast.tv.data.query
 import com.portalcast.tv.data.unauthorized
 import com.portalcast.tv.playback.PlaybackSession
+import com.portalcast.tv.ui.Copy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
@@ -134,7 +136,7 @@ class PlayerLinksTest {
 
     @Test
     fun `the next episode has nothing of the last one's place, also when its link comes late`() {
-        routes.get("/api/v2/movie-link") { r -> if (r.query("itemId") == "e1") json("""{"js":{"cmd":"/api/proxy?t=1"}}""") else json("{}", 503) }
+        routes.get("/api/v2/movie-link") { r -> if (r.query("itemId") == "e1") json("""{"js":{"cmd":"/api/proxy?t=1"}}""") else json("{}", 404) }
         routes.get("/api/v2/movies") { json("""{"data":[{"id":"f2"}]}""") }
         vm.start(episode, 1_300_000)
         waitFor("the first episode is opened") { routes.count("GET", "/api/proxy") > 0 }
@@ -169,7 +171,7 @@ class PlayerLinksTest {
     @Test
     fun `Retry keeps the start that was asked for`() {
         routes.get("/api/user/progress") { json("""[{"mediaId":"m1","progress":600,"completed":false,"meta":{}}]""") }
-        routes.get("/api/v2/movie-link") { json("{}", 503) }
+        routes.get("/api/v2/movie-link") { json("{}", 404) }
         vm.start(PlaybackSession.Movie(MediaItem(id = "m1", name = "The Film"), "f1", null), 0)
         waitFor("no link") { vm.state.value.error != null }
         routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=1"}}""") }
@@ -223,6 +225,110 @@ class PlayerLinksTest {
         assertTrue(vm.player.playbackState != Player.STATE_IDLE)
         shadowOf(Looper.getMainLooper()).idleFor(away)
         assertEquals(Player.STATE_IDLE, vm.player.playbackState)
+    }
+
+    /** What happens after each opening of the channel, until the player gives up; how often it was opened. */
+    private fun openedUntilItGivesUp(afterEach: () -> Unit = {}): Int {
+        vm.start(PlaybackSession.Live(channels[1], channels), null)
+        val opened = { routes.count("GET", "/live.m3u8") }
+        var seen = 0
+        var movedMs = 0L
+        while (vm.state.value.error == null) {
+            if (opened() > seen) { seen = opened(); afterEach() }
+            assertTrue("opened $seen times and still trying", movedMs < 180_000)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            movedMs += 250
+            Thread.sleep(10)
+        }
+        assertTrue("it gave up after $movedMs ms", movedMs > 5_000)
+        return opened()
+    }
+
+    @Test
+    fun `a channel that ends each time is opened a few times, then says so`() {
+        // Nothing left to play: ended.
+        val opened = openedUntilItGivesUp { vm.player.clearMediaItems() }
+        assertEquals("no picture ever came", 6, opened)
+        assertEquals(Copy.Player.KEEPS_STOPPING, vm.state.value.error)
+        vm.retry()
+        waitFor("Try again opens it") { routes.count("GET", "/live.m3u8") > opened }
+        assertEquals(null, vm.state.value.error)
+    }
+
+    @Test
+    fun `a channel the server cannot start is asked for a few times, then says so`() {
+        routes.get("/live.m3u8") { json("{}", 500) }
+        val opened = openedUntilItGivesUp()
+        assertEquals(6, opened)
+        assertEquals(Copy.Player.providerFailed(500), vm.state.value.error)
+    }
+
+    private val film = PlaybackSession.Movie(MediaItem(id = "m1", name = "The Film"), "f1", null)
+    private val filmOpened get() = routes.count("GET", "/api/proxy")
+
+    private fun startFilm(atMs: Long) {
+        routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=1"}}""") }
+        vm.start(film, atMs)
+        waitFor("the film is opened") { filmOpened == 1 }
+    }
+
+    /** The player says that it got stuck. */
+    private fun stop(code: Int = PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK) = vm.handleError(PlaybackException("stopped", null, code))
+
+    @Test
+    fun `a film the server cannot start is given up soon`() {
+        routes.get("/api/proxy") { json("{}", 500) }
+        startFilm(0)
+        var movedMs = 0L
+        while (vm.state.value.error == null && movedMs < 60_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            movedMs += 250
+            Thread.sleep(10)
+        }
+        assertEquals(Copy.Player.providerFailed(500), vm.state.value.error)
+        assertEquals(6, filmOpened)
+    }
+
+    @Test
+    fun `behind the live window it goes to the live edge without a word, unless that does not help`() {
+        vm.start(PlaybackSession.Live(channels[1], channels), null)
+        waitFor("it is opened") { tuned("other2") }
+        repeat(3) {
+            stop(PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW)
+            assertFalse(vm.state.value.reopening)
+        }
+        stop(PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW)
+        assertTrue(vm.state.value.reopening)
+    }
+
+    @Test
+    fun `Pause and a new place count while a film is waited for`() {
+        startFilm(1_300_000)
+        stop()
+        waitFor("at once the first time") { filmOpened == 2 }
+        stop()
+        assertTrue(vm.state.value.retrying)
+        vm.togglePlayPause()
+        vm.player.seekTo(1_400_000)
+        waitFor("it is opened again") { filmOpened == 3 }
+        assertFalse("paused", vm.player.playWhenReady)
+        assertEquals(1_400_000L, vm.player.currentPosition)
+        // Another failure does not start it.
+        stop()
+        waitFor("and again") { filmOpened == 4 }
+        assertFalse("still paused", vm.player.playWhenReady)
+        vm.togglePlayPause()
+        assertTrue(vm.player.playWhenReady)
+    }
+
+    @Test
+    fun `a film's link is asked for again while the server is away`() {
+        var asked = 0
+        routes.get("/api/v2/movie-link") { if (++asked < 3) json("{}", 503) else json("""{"js":{"cmd":"/api/proxy?t=1"}}""") }
+        vm.start(PlaybackSession.Movie(MediaItem(id = "m1", name = "The Film"), "f1", null), 1_300_000)
+        waitFor("the film is opened") { routes.count("GET", "/api/proxy") > 0 }
+        assertEquals(1_300_000L, vm.player.currentPosition)
+        assertEquals(null, vm.state.value.error)
     }
 
     @Test

@@ -305,7 +305,13 @@ URLs come through absolute and load directly. Never use `stream_icon` or
   the player fell behind the live edge, 502 upstream.
 - Recovery: on 401/403 refetch `/api/v2/channels` (new tokens) and restart. Every other channel
   then plays from that list too, whichever screen it is picked on (`LiveRepository.newest`).
-  On 404/502 retry with backoff (1 s, 2 s, 4 s, cap 5 s, max 10).
+  A load that fails is tried again quietly while the buffer plays, at most 5 s apart, for about a minute
+  (`PortalcastLoadErrorPolicy`). A stream that ends or gets stuck, and a channel whose loads are used up or whose
+  part is gone, is opened again after 0, 1, 2, 5, 10, 20, 20 s; before the first picture ever came 0, 1, 2, 5, 10 s
+  (404: 4 tries). Then the player says so and offers "Try again". One rule for all apps:
+  `playback/StreamTries.kt`, cases in `shared-cases/stream-tries.json`. Behind the live window: back to the live
+  edge without a word, three times a minute. While the provider's one connection
+  is taken the server answers 500.
 - Alternative `proxy=0` (direct 302 to the CDN) saves server bandwidth but
   needs `allowCrossProtocolRedirects` and loses admin tracking. The default is `proxy=1`;
   Settings has a "direct live streams" switch (`LocalPrefs.directLiveStreams`): on, the resolver
