@@ -94,8 +94,8 @@ has; under `testReleaseUnitTest` they fail with "Unable to resolve activity". Re
 
 On kiln (`kiln.toml`): `android-tv-check` day to day, `android-tv` before a release (lint and the APK too),
 `android-tv-install` to put a checked commit on the TV. The check compiles only what changed (`kiln/kept.gradle`: what is
-built outlives the job; Kotlin is incremental only in its daemon) and runs every test: they take about 30 s in all.
-`kiln/times.gradle` prints the ten longest tasks of each job.
+built outlives the job; Kotlin is incremental only in its daemon) and runs every test, in up to four processes.
+`kiln/times.gradle` prints the ten longest tasks and test classes of each job, `kiln/Quick.java` Kotlin's own times.
 
 Needs a JDK 17 and an Android SDK with `platforms;android-34`, `build-tools;34.0.0` and
 `platform-tools`; point `local.properties` (gitignored) at it with forward slashes

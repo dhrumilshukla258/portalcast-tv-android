@@ -51,9 +51,13 @@ class Quick {
         for (Path file : files) {
             System.out.println("KOTLIN, from its report:");
             Files.readAllLines(file).stream()
-                .filter(line -> line.matches("(?i).*(incremental|iteration|dirty|changed|finished in|number of).*"))
-                .limit(40)
-                .forEach(line -> System.out.println("  " + (line.length() > 300 ? line.substring(0, 300) + "..." : line.strip())));
+                .map(String::strip)
+                .filter(line -> !line.startsWith("Task '"))   // times.gradle has them
+                .filter(line -> line.matches("(?i).*(: [0-9.,]+ m?s\\b|incremental|iteration|dirty|number of|fallback|daemon).*"))
+                .filter(line -> !line.matches(".*: 0[.,]0[0-9]* s"))
+                .distinct()
+                .limit(60)
+                .forEach(line -> System.out.println("  " + (line.length() > 300 ? line.substring(0, 300) + "..." : line)));
             Files.delete(file);
         }
         Files.deleteIfExists(reports);

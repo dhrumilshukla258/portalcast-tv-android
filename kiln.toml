@@ -32,8 +32,8 @@ KILN_MAVEN = "${toolchain.portalcast-maven}"
 GRADLE_USER_HOME = "${cache}"      # Gradle's own caches, kept between jobs, outside the repo
 GRADLE_OPTS = "-Dorg.gradle.vfs.watch=false"
 
-# Day to day: compiles what changed (kiln/kept.gradle) and runs every unit and screen test: all 58 classes take about
-# 30 s, so none is left out. No R8, no lint, no release APK: `android-tv` does those before a release.
+# Day to day: compiles what changed (kiln/kept.gradle) and runs every unit and screen test: none is left out, they
+# share four processes. No R8, no lint, no release APK: `android-tv` does those before a release.
 [platform.android-tv-check]
 needs = ["android-tv"]
 build = "${toolchain.jdk}/bin/java.exe kiln/Quick.java ${toolchain.gradle}/bin/gradle.bat --offline --no-daemon --init-script kiln/offline.gradle --init-script kiln/kept.gradle --init-script kiln/times.gradle testDebugUnitTest"

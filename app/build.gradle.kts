@@ -71,8 +71,10 @@ android {
     }
 }
 
-// A failed test says why in the build log.
+// A failed test says why in the build log. The test classes are shared out over up to four processes, each class in one:
+// one after the other they were the longest part of a check. More would each start Robolectric again for little.
 tasks.withType<Test>().configureEach {
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

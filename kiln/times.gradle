@@ -1,5 +1,5 @@
-// Where a build's time and writes go, at the end of the job's log: the ten longest tasks and how many
-// had nothing to do. An init script; it changes nothing.
+// Where a build's time and writes go, at the end of the job's log: the ten longest tasks, how many
+// had nothing to do, and the ten longest test classes. An init script; it changes nothing.
 import groovy.transform.CompileStatic
 import java.lang.management.ManagementFactory
 import java.nio.file.FileVisitResult
@@ -61,12 +61,25 @@ gradle.taskGraph.afterTask { task, state ->
     }
     rows.add([path: task.path, ms: ms, bytes: bytes, how: how.toString()])
 }
+def classes = Collections.synchronizedList([])
+allprojects { project ->
+    project.tasks.withType(Test).configureEach { task ->
+        task.afterSuite { suite, result ->
+            if (suite.className != null) classes.add([name: suite.className, ms: result.endTime - result.startTime, tests: result.testCount, process: suite.parent?.name])
+        }
+    }
+}
 gradle.buildFinished {
     try {
         println "\nTIMES: ${(System.currentTimeMillis() - begin).intdiv(1000)} s, ${Runtime.runtime.availableProcessors()} CPUs, " +
             "${mb(Written.memory(false))} RAM (${mb(Written.memory(true))} free), heap ${mb(Runtime.runtime.maxMemory())}"
         println "Tasks: " + rows.countBy { it.how }.collect { k, v -> "$v $k" }.join(", ") + "; they wrote ${mb((rows*.bytes.sum() ?: 0L) as long)}"
         rows.sort { -it.ms }.take(10).each { println String.format(Locale.ROOT, "  %6.1f s  %8s  %s (%s)", it.ms / 1000d, mb(it.bytes as long), it.path, it.how) }
+        if (classes) {
+            println "Tests: ${classes*.tests.sum()} in ${classes.size()} classes, ${classes*.process.unique(false).size()} processes; the classes add up to " +
+                String.format(Locale.ROOT, "%.1f s", (classes*.ms.sum() as long) / 1000d)
+            classes.sort { -it.ms }.take(10).each { println String.format(Locale.ROOT, "  %6.1f s  %s (%d)", it.ms / 1000d, it.name, it.tests as long) }
+        }
     } catch (Exception e) {
         println "TIMES: not measured, $e"
     }
