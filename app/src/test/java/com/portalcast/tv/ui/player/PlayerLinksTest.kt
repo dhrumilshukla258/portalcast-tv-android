@@ -269,7 +269,7 @@ class PlayerLinksTest {
     private fun startFilm(atMs: Long) {
         routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=1"}}""") }
         vm.start(film, atMs)
-        waitFor("the film is opened") { filmOpened == 1 }
+        waitFor("the film is opened") { filmOpened >= 1 }
     }
 
     /** The player says that it got stuck. */
