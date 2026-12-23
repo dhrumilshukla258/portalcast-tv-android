@@ -1,11 +1,16 @@
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Runs a quick job's Gradle command (kiln.toml). When it fails while building on what an earlier job left, it is run once
  * more from scratch: a compile error that only comes from kept results is never the job's answer. kept.gradle says when
  * (the file KILN_AGAIN) and empties the kept folder. Failed tests are not run again.
+ *
+ * Then it shows what Kotlin's own report says of how much it compiled and why (written only after Gradle's end).
  */
 class Quick {
     public static void main(String[] command) throws Exception {
@@ -23,8 +28,34 @@ class Quick {
     }
 
     private static int run(String[] command, Path again) throws Exception {
-        ProcessBuilder build = new ProcessBuilder(List.of(command)).inheritIO();
+        Path reports = Files.createTempDirectory("kiln-kotlin");
+        List<String> all = new ArrayList<>(Arrays.asList(command));
+        all.add("-Pkotlin.build.report.output=file");
+        all.add("-Pkotlin.build.report.file.output_dir=" + reports);
+        ProcessBuilder build = new ProcessBuilder(all).inheritIO();
         build.environment().put("KILN_AGAIN", again.toString());
-        return build.start().waitFor();
+        int code = build.start().waitFor();
+        try {
+            show(reports);
+        } catch (Exception e) {
+            System.out.println("KOTLIN: no report, " + e);
+        }
+        return code;
+    }
+
+    private static void show(Path reports) throws Exception {
+        List<Path> files;
+        try (Stream<Path> found = Files.walk(reports)) {
+            files = found.filter(Files::isRegularFile).toList();
+        }
+        for (Path file : files) {
+            System.out.println("KOTLIN, from its report:");
+            Files.readAllLines(file).stream()
+                .filter(line -> line.matches("(?i).*(incremental|iteration|dirty|changed|finished in|number of).*"))
+                .limit(40)
+                .forEach(line -> System.out.println("  " + (line.length() > 300 ? line.substring(0, 300) + "..." : line.strip())));
+            Files.delete(file);
+        }
+        Files.deleteIfExists(reports);
     }
 }

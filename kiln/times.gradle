@@ -1,5 +1,5 @@
-// Where a build's time and writes go, at the end of the job's log: the ten longest tasks, how many had nothing to do, and
-// what each folder of Gradle's own home got. An init script; it changes nothing.
+// Where a build's time and writes go, at the end of the job's log: the ten longest tasks and how many
+// had nothing to do. An init script; it changes nothing.
 import groovy.transform.CompileStatic
 import java.lang.management.ManagementFactory
 import java.nio.file.FileVisitResult
@@ -67,11 +67,6 @@ gradle.buildFinished {
             "${mb(Written.memory(false))} RAM (${mb(Written.memory(true))} free), heap ${mb(Runtime.runtime.maxMemory())}"
         println "Tasks: " + rows.countBy { it.how }.collect { k, v -> "$v $k" }.join(", ") + "; they wrote ${mb((rows*.bytes.sum() ?: 0L) as long)}"
         rows.sort { -it.ms }.take(10).each { println String.format(Locale.ROOT, "  %6.1f s  %8s  %s (%s)", it.ms / 1000d, mb(it.bytes as long), it.path, it.how) }
-        def home = gradle.gradleUserHomeDir.toPath()
-        def own = Written.under(home.toFile(), begin, { Path p -> def r = home.relativize(p); r.subpath(0, Math.min(2, r.nameCount)).toString().replace('\\', '/') })
-        def temp = Written.under(new File(System.getProperty("java.io.tmpdir")), begin, { "all" }).values().sum() ?: 0L
-        println "The temp folder got: ${mb(temp as long)}"
-        println "Gradle's home got: " + (own.sort { -it.value }.take(6).collect { k, v -> "$k ${mb(v as long)}" }.join(", ") ?: "nothing")
     } catch (Exception e) {
         println "TIMES: not measured, $e"
     }
