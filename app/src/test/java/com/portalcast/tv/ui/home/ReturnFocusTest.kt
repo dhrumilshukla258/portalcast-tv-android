@@ -1,5 +1,6 @@
 package com.portalcast.tv.ui.home
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,7 @@ class ReturnFocusTest {
     }
 
     /** The tab row's `enter` rule and the way back from Settings, as in HomeScreen. */
+    @SuppressLint("RememberReturnType") // lint does not see the app's internal TabRowEntry from here and takes it for Unit
     @Composable
     private fun Home(fromSettings: Boolean) {
         val entry = remember { TabRowEntry(gear) }
