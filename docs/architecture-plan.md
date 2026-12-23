@@ -63,6 +63,14 @@ Closing Settings, Filters or a page opened from Filters puts focus back on the b
 - Favourites, recent channels and the last selected group/channel sync through `PUT /api/user/preferences` with whole maps.
 - A 403 on the four list routes means a cold server cache: show the "library not synced" panel.
 
+## Memory and idle
+
+- The stream loaded ahead takes at most two fifths of the app's heap (`PlayerFactory.bufferBytes`), 77 MB on a TV that gives an app 192 MB: 50 s up to 12 Mbit/s, about 25 s at 25 Mbit/s (4K), 16 s at 40 and 10 s at 60.
+- Off screen: live TV stops at once; a film or episode pauses and after 30 s the player lets go of its decoder, connection and buffer. The player's one-second tick, Live TV's clock and the guide refresh run only on screen.
+- One guide load at a time, shared by all who ask (`DefaultLiveRepository.epg`).
+- Values that change every frame are read while drawing (`graphicsLayer { }`), not in composition.
+- `app/src/main/baseline-prof.txt` lists the app's own code. Rules for OkHttp, serialization, Coil and Media3 would add about 775 KB of dex; not taken without a measured gain on a TV.
+
 ## Tests
 
 Unit tests are plain JVM with MockWebServer and fixtures (see `CLAUDE.md`). Manual checks:

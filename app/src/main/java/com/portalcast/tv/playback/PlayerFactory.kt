@@ -49,7 +49,7 @@ class PlayerFactory(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         return ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(mediaSources)
-            .setLoadControl(DefaultLoadControl())
+            .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(bufferBytes(Runtime.getRuntime().maxMemory())).build())
             .setHandleAudioBecomingNoisy(false)
             .build()
     }
@@ -61,6 +61,19 @@ class PlayerFactory(
         .build()
 
     companion object {
+        /** What Media3 takes for a stream with picture, sound and subtitles. */
+        private const val MEDIA3_BUFFER_BYTES = 144L * 1024 * 1024
+        private const val MIN_BUFFER_BYTES = 32L * 1024 * 1024
+
+        /**
+         * How much of a stream is loaded ahead, at most: two fifths of the app's heap ([maxHeapBytes]), where
+         * ExoPlayer keeps it. Media3's own limit is 144 MB, on a TV that gives an app 192 MB. The 50 s it
+         * loads ahead fit up to about 12 Mbit/s there; above that it is fewer seconds. At least 32 MB, but
+         * never more than half of a small heap.
+         */
+        fun bufferBytes(maxHeapBytes: Long): Int =
+            maxOf(maxHeapBytes / 5 * 2, minOf(MIN_BUFFER_BYTES, maxHeapBytes / 2)).coerceAtMost(MEDIA3_BUFFER_BYTES).toInt()
+
         /** The HTTP status buried in a player/loader exception chain, or null when it was not an HTTP failure. */
         fun httpStatusOf(t: Throwable?): Int? =
             generateSequence(t) { it.cause }

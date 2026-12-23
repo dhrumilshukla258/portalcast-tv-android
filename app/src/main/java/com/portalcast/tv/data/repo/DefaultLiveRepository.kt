@@ -5,7 +5,11 @@ import com.portalcast.tv.data.model.Channel
 import com.portalcast.tv.data.model.ChannelGroup
 import com.portalcast.tv.data.model.EpgData
 import com.portalcast.tv.data.net.EpgStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import com.portalcast.tv.data.model.Preferences
 import com.portalcast.tv.data.net.ApiService
@@ -32,6 +36,11 @@ class DefaultLiveRepository(
     // ("21 Jump Street FHD") after a restart (owner, 2026-10-24).
     private val groupsCache = SessionCache(session, checkAfterMs = KeyedSessionCache.DEFAULT_TTL_MS, clock = clock, stored = disk?.let { Stored(it, GROUPS_NS, "groups", ListSerializer(ChannelGroup.serializer())) })
     private val channelsCache = SessionCache(session, checkAfterMs = KeyedSessionCache.DEFAULT_TTL_MS, clock = clock, stored = disk?.let { Stored(it, CHANNELS_NS, "channels", ListSerializer(Channel.serializer())) })
+    /** The guide load on its way, for [owner]. In a scope of its own: whoever asked first may leave. */
+    private class EpgLoad(val owner: String?, val answer: Deferred<Result<EpgData?>>)
+    private val epgScope = disk?.scope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val epgLock = Any()
+    private var epgLoad: EpgLoad? = null
     private val epgCache = SessionCache<EpgData>(session, ttlMs = EPG_TTL_MS, clock = clock)
     // The last Sports schedule, in memory and in storage: Sports draws it at once, then refreshes.
     private val sportsStored = disk?.let { Stored(it, SPORTS_NS, "sports", com.portalcast.tv.data.model.SportsResponse.serializer()) }
@@ -56,10 +65,24 @@ class DefaultLiveRepository(
     override fun newest(channel: Channel): Channel =
         channelsCache.peek()?.firstOrNull { it.id == channel.id && !it.cmd.isNullOrBlank() } ?: channel
 
-    /** A cold server (`[]`) yields `null` and is not cached, so the next call asks again. */
+    /**
+     * A cold server (`[]`) yields `null` and is not cached, so the next call asks again. One load at a time:
+     * the start-up prefetch, Live TV (twice as it opens) and the player ask within seconds of each other, and
+     * each read the whole guide. All who ask meanwhile get its outcome, also a failure.
+     */
     override suspend fun epg(forceRefresh: Boolean): Result<EpgData?> {
-        if (!forceRefresh) epgCache.peek()?.let { return Result.success(it) }
-        val owner = epgCache.owner()
+        val load = synchronized(epgLock) {
+            if (!forceRefresh) epgCache.peek()?.let { return Result.success(it) }
+            val owner = epgCache.owner()
+            epgLoad?.takeIf { it.owner == owner } ?: EpgLoad(owner, epgScope.async { loadEpg(owner) }).also { mine ->
+                epgLoad = mine
+                mine.answer.invokeOnCompletion { synchronized(epgLock) { if (epgLoad === mine) epgLoad = null } }
+            }
+        }
+        return load.answer.await()
+    }
+
+    private suspend fun loadEpg(owner: String?): Result<EpgData?> {
         return apiCall(ApiPaths.EPG) {
             // Parse off the main thread while streaming (EpgStream keeps only now..+6h either way).
             // Prefer the server's precomputed window; servers without it answer 404 once per

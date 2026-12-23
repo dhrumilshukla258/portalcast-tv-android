@@ -22,14 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -50,7 +49,8 @@ fun Throwable.panelMessage(): String = if (this is ApiError.ColdCache) COLD_CACH
 @Composable
 fun LoadingPanel(modifier: Modifier = Modifier, message: String = "Loading…") {
     val transition = rememberInfiniteTransition(label = "loading")
-    val pulse by transition.animateFloat(
+    // Read while drawing: the dots pulse without composing the panel again every frame.
+    val pulse = transition.animateFloat(
         initialValue = 0.3f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
@@ -63,7 +63,7 @@ fun LoadingPanel(modifier: Modifier = Modifier, message: String = "Loading…") 
                     Box(
                         Modifier
                             .size(10.dp)
-                            .alpha((if (i == 1) 1.3f - pulse else pulse).coerceIn(0f, 1f))
+                            .graphicsLayer { alpha = (if (i == 1) 1.3f - pulse.value else pulse.value).coerceIn(0f, 1f) }
                             .background(AppColors.Primary, CircleShape),
                     )
                 }

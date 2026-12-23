@@ -131,6 +131,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The app is off screen (onAppHidden / onAppShown), since [hiddenAt] (elapsed ms). */
     private var hidden = false
     private var hiddenAt = 0L
+    private var tickJob: Job? = null
+    /** Off screen for [STALE_AFTER_MS]: the player lets go of what it holds. */
+    private var letGoJob: Job? = null
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -569,7 +572,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         player.addListener(listener)
-        viewModelScope.launch {
+        startTicking()
+    }
+
+    /** Once a second while the app is on screen. */
+    private fun startTicking() {
+        tickJob?.cancel()
+        tickJob = viewModelScope.launch {
             while (isActive) {
                 delay(TICK_MS)
                 tick()
@@ -606,6 +615,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** [plays]: false for a stream that failed while the viewer had it paused; opened again, it waits for them. */
     private fun load(target: PlaybackSession, resumeFromMs: Long?, forceRefresh: Boolean, plays: Boolean = true) {
         loadJob?.cancel()
+        letGoJob?.cancel()
         _state.update { it.copy(videoStats = null) }
         resetSubtitlesFor(target)
         loadJob = viewModelScope.launch {
@@ -622,6 +632,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     if (!(hidden && target.isLive)) player.prepare()
                     // Not while the app is off screen (the stream resolved after Home was pressed).
                     player.playWhenReady = plays && !hidden
+                    if (hidden && !target.isLive) letGoLater()
                     _state.update { it.copy(status = PlayerStatus.Loading, error = null) }
                 },
                 onFailure = { t -> fail(messageFor(t)) },
@@ -652,14 +663,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * The app left the screen (Home on the remote, another app). Nothing plays behind the
      * launcher (owner 2026-11-03): a movie or episode pauses where it is and saves the spot; live
      * TV stops downloading (the provider's connection is freed) and goes back to the live edge on
-     * return. A stream still loading stays paused too ([load] checks [hidden]).
+     * return. A stream still loading stays paused too ([load] checks [hidden]). After [STALE_AFTER_MS]
+     * the player also lets go of the decoder, the connection and what it loaded ahead: [onAppShown]
+     * asks for the stream again then anyway.
      */
     fun onAppHidden() {
         if (hidden) return
         hidden = true
         hiddenAt = android.os.SystemClock.elapsedRealtime()
+        tickJob?.cancel()
         val s = session ?: return
-        if (s.isLive) player.stop() else pause()
+        if (s.isLive) { player.stop(); return }
+        pause()
+        letGoLater()
+    }
+
+    /** Counted from now, so also for a title opened while the app is off screen. */
+    private fun letGoLater() {
+        letGoJob?.cancel()
+        letGoJob = viewModelScope.launch {
+            delay(STALE_AFTER_MS)
+            // Keeps the position. One that ended stays ended: stopped, it would count as one to open again.
+            if (player.playbackState != Player.STATE_ENDED) player.stop()
+        }
     }
 
     /**
@@ -671,6 +697,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppShown() {
         if (!hidden) return
         hidden = false
+        letGoJob?.cancel()
+        startTicking()
         val s = session ?: return
         val away = android.os.SystemClock.elapsedRealtime() - hiddenAt
         if (s.isLive) {

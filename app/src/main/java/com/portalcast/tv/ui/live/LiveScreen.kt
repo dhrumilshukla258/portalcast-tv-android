@@ -80,7 +80,7 @@ fun LiveScreen(onPlay: () -> Unit, modifier: Modifier = Modifier, restoreFocus: 
 
     // EPG refresh while the tab is on screen and the app is in front (in the background it asks
     // nothing; coming back refreshes at once when the last load is older than EPG_REFRESH_MS);
-    // the clock drives the programme progress bars.
+    // the clock, also only then, drives the programme progress bars.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val epgLoadedAt = remember { longArrayOf(System.currentTimeMillis()) }
     LaunchedEffect(lifecycle) {
@@ -94,10 +94,12 @@ fun LiveScreen(onPlay: () -> Unit, modifier: Modifier = Modifier, restoreFocus: 
             }
         }
     }
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(CLOCK_TICK_MS)
-            value = System.currentTimeMillis()
+    val now by produceState(System.currentTimeMillis(), lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay((CLOCK_TICK_MS - (System.currentTimeMillis() - value)).coerceIn(0L, CLOCK_TICK_MS))
+                value = System.currentTimeMillis()
+            }
         }
     }
     LaunchedEffect(state.notice) {

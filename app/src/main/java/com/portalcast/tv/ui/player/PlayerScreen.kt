@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -365,13 +366,14 @@ private fun BoxScope.PlayPauseFlash(flash: Flash) {
         progress.snapTo(0f)
         progress.animateTo(1f, androidx.compose.animation.core.tween(650, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
     }
-    val t = progress.value
-    if (t >= 1f) return
+    // The value itself is read while drawing: only its start and end compose.
+    val moving by remember { derivedStateOf { progress.value < 1f } }
+    if (!moving) return
     Box(
         Modifier
             .align(Alignment.Center)
             .size(112.dp)
-            .graphicsLayer { val scale = 0.85f + 0.45f * t; scaleX = scale; scaleY = scale; alpha = 1f - t }
+            .graphicsLayer { val t = progress.value; val scale = 0.85f + 0.45f * t; scaleX = scale; scaleY = scale; alpha = 1f - t }
             .clip(androidx.compose.foundation.shape.CircleShape)
             .background(Color.Black.copy(alpha = 0.45f)),
         contentAlignment = Alignment.Center,

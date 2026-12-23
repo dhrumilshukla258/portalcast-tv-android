@@ -3,6 +3,7 @@ package com.portalcast.tv.ui.player
 import android.os.Looper
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.media3.common.Player
 import com.portalcast.tv.PortalcastApp
 import com.portalcast.tv.data.Routes
 import com.portalcast.tv.data.fakeJwt
@@ -175,6 +176,53 @@ class PlayerLinksTest {
         vm.retry()
         waitFor("the film is opened") { routes.count("GET", "/api/proxy") > 0 }
         assertEquals("from the beginning, not the saved place", 0L, vm.player.currentPosition)
+    }
+
+    @Test
+    fun `off screen for long the player lets go, and is back at its place`() {
+        var links = 0
+        routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=${++links}"}}""") }
+        vm.start(PlaybackSession.Movie(MediaItem(id = "m1", name = "The Film"), "f1", null), 1_300_000)
+        waitFor("the film is opened") { routes.count("GET", "/api/proxy") > 0 }
+
+        vm.onAppHidden()
+        assertTrue("a short look elsewhere keeps it", vm.player.playbackState != Player.STATE_IDLE)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PlayerViewModel.STALE_AFTER_MS + 1_000))
+        assertEquals(Player.STATE_IDLE, vm.player.playbackState)
+        assertEquals(1_300_000L, vm.player.currentPosition)
+
+        vm.onAppShown()
+        waitFor("a new link is played") { routes.requests("GET", "/api/proxy").any { it.query("t") == "2" } }
+        assertEquals(1_300_000L, vm.player.currentPosition)
+        assertTrue(vm.player.playWhenReady)
+    }
+
+    @Test
+    fun `a film that ended stays ended off screen`() {
+        routes.get("/api/v2/movie-link") { json("""{"js":{"cmd":"/api/proxy?t=1"}}""") }
+        vm.start(PlaybackSession.Movie(MediaItem(id = "m1", name = "The Film"), "f1", null), 0)
+        waitFor("the film is opened") { routes.count("GET", "/api/proxy") > 0 }
+        vm.onAppHidden()
+        vm.player.clearMediaItems() // nothing left to play: ended
+        assertEquals(Player.STATE_ENDED, vm.player.playbackState)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PlayerViewModel.STALE_AFTER_MS + 1_000))
+        assertEquals(Player.STATE_ENDED, vm.player.playbackState)
+    }
+
+    @Test
+    fun `an episode opened off screen is let go too`() {
+        routes.get("/api/v2/movie-link") { r -> json("""{"js":{"cmd":"/api/proxy?t=${r.query("itemId")}"}}""") }
+        routes.get("/api/v2/movies") { json("""{"data":[{"id":"f2"}]}""") }
+        vm.start(episode, 0)
+        waitFor("the first episode is opened") { routes.count("GET", "/api/proxy") > 0 }
+        vm.onAppHidden()
+        val away = Duration.ofMillis(PlayerViewModel.STALE_AFTER_MS + 1_000)
+        shadowOf(Looper.getMainLooper()).idleFor(away)
+        vm.playNextEpisode()
+        waitFor("the next one is opened") { routes.requests("GET", "/api/proxy").any { it.query("t") == "e2" } }
+        assertTrue(vm.player.playbackState != Player.STATE_IDLE)
+        shadowOf(Looper.getMainLooper()).idleFor(away)
+        assertEquals(Player.STATE_IDLE, vm.player.playbackState)
     }
 
     @Test

@@ -125,6 +125,45 @@ class LiveRepositoryTest {
     }
 
     @Test
+    fun `the guide is loaded once for all who ask at the same time`() = runBlocking {
+        val stack = TestStack(server)
+        stack.clock.set(1760783400L * 1000)
+        stack.routes.get("/api/v2/epg") { json(fixture("epg")).also { Thread.sleep(300) } }
+
+        val guides = List(3) { async(Dispatchers.IO) { stack.live.epg().getOrThrow() } }.awaitAll()
+
+        assertEquals(1, stack.routes.count("GET", "/api/v2/epg"))
+        assertTrue(guides[0] != null && guides.all { it === guides[0] })
+        stack.live.epg(forceRefresh = true).getOrThrow()
+        assertEquals("a refresh asks again", 2, stack.routes.count("GET", "/api/v2/epg"))
+    }
+
+    @Test
+    fun `those who wait for the guide take a failure or an empty one too`() = runBlocking {
+        val stack = TestStack(server)
+        for ((i, answer) in listOf(json("{}", 503), json("[]")).withIndex()) {
+            stack.routes.get("/api/v2/epg") { answer.also { Thread.sleep(300) } }
+            val guides = List(3) { async(Dispatchers.IO) { stack.live.epg() } }.awaitAll()
+            assertEquals(i + 1, stack.routes.count("GET", "/api/v2/epg"))
+            assertTrue(guides.all { it.isFailure == (i == 0) && it.getOrNull() == null })
+        }
+    }
+
+    @Test
+    fun `the first to ask for the guide leaves, the others still get it`() = runBlocking {
+        val stack = TestStack(server)
+        stack.clock.set(1760783400L * 1000)
+        stack.routes.get("/api/v2/epg") { json(fixture("epg")).also { Thread.sleep(500) } }
+        val first = launch(Dispatchers.IO) { stack.live.epg() }
+        while (stack.routes.count("GET", "/api/v2/epg") == 0) delay(5)
+        val second = async(Dispatchers.IO) { stack.live.epg().getOrThrow() }
+        delay(100)
+        first.cancelAndJoin()
+        assertTrue(second.await() != null)
+        assertEquals(1, stack.routes.count("GET", "/api/v2/epg"))
+    }
+
+    @Test
     fun `epg parses and is cached for thirty minutes while an empty array is null and not cached`() = runBlocking {
         val stack = TestStack(server)
         stack.routes.get("/api/v2/epg") { json("[]") }
